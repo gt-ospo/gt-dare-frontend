@@ -85,26 +85,6 @@ const Help = () => {
     return tierGroups.filter((g) => g.tier === activeTier)
   }, [tierGroups, activeTier])
 
-  if (loading) {
-    return (
-      <div className='flex min-h-[60vh] items-center justify-center'>
-        <div className='animate-pulse text-center'>
-          <p className='text-lg font-medium text-muted-foreground'>
-            Loading models...
-          </p>
-        </div>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className='m-4 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-destructive'>
-        <p>Error loading models: {error}</p>
-      </div>
-    )
-  }
-
   return (
     <div className='container mx-auto space-y-6 p-6'>
       <div className='flex flex-col space-y-2'>
@@ -214,7 +194,13 @@ const Help = () => {
           </h2>
         </div>
 
-        {allModels.length === 0 ? (
+        {loading ? (
+          <p role='status' className='text-muted-foreground'>Loading models...</p>
+        ) : error ? (
+          <div role='alert' className='rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-destructive'>
+            Error loading models: {error}
+          </div>
+        ) : allModels.length === 0 ? (
           <div className='rounded-lg border border-border bg-muted p-8 text-center'>
             <p className='text-muted-foreground'>
               No AI models available at the moment.
