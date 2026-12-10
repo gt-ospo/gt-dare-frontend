@@ -32,6 +32,7 @@ export const ALLOWED_FILE_EXTENSIONS = [
   '.txt',
   '.md',
   '.json',
+  '.ipynb',
   // Spreadsheets
   '.csv',
   '.xls',
