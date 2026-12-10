@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Button } from '../ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
@@ -10,6 +10,9 @@ import FileProcessingJourneyPanel from './FileProcessingJourneyPanel'
 import FileMapPanel from './FileMapPanel'
 import { useAppDispatch, useAppSelector } from '@/redux/hooks'
 import { fetchFileViewerCapabilities } from '@/redux/asyncThunks/file'
+
+import { getSpreadsheetFormat } from '@/utils/spreadsheet/protocol'
+import SpreadsheetPreview from './SpreadsheetPreview'
 
 interface FileViewerModalProps {
   isOpen: boolean
@@ -47,7 +50,14 @@ const FileViewerModal = ({
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [blobUrl, setBlobUrl] = useState<string | null>(null)
+  const [loadedFile, setLoadedFile] = useState<{
+    id: number
+    blob: Blob
+    url: string
+  } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const currentFile = loadedFile?.id === fileId ? loadedFile : null
+  const blobUrl = currentFile?.url
   const [tab, setTab] = useState('document')
   const [page, setPage] = useState<number | null>(null)
 
@@ -66,78 +76,73 @@ const FileViewerModal = ({
   /**
    * Fetches file from backend using authenticated request and converts to blob URL
    */
-  const fetchFileAsBlob = useCallback(async () => {
-    if (!fileId) return
+  useEffect(() => {
+    if (!isOpen || fileId === null) return
+    const controller = new AbortController()
+    let url: string | undefined
+    setLoading(true)
+    setError(null)
+    setLoadedFile(null)
+    const fetchFileAsBlob = async () => {
+      try {
+        const token = localStorage.getItem('token')
 
-    try {
-      const token = localStorage.getItem('token')
+        const response = await axios<Blob>({
+          signal: controller.signal,
+          url: `${config.apiUrl}/api/files/${fileId}/view/`,
+          method: 'GET',
+          responseType: 'blob',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        })
 
-      const response = await axios({
-        url: `${config.apiUrl}/api/files/${fileId}/view/`,
-        method: 'GET',
-        responseType: 'blob',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      })
+        if (controller.signal.aborted) return
+        url = URL.createObjectURL(response.data)
+        setLoadedFile({ id: fileId, blob: response.data, url })
+        setLoading(false)
+      } catch (err: unknown) {
+        if (controller.signal.aborted) return
+        console.error('File fetch error:', err)
 
-      const url = URL.createObjectURL(response.data)
-      setBlobUrl(url)
-      setLoading(false)
-    } catch (err: unknown) {
-      console.error('File fetch error:', err)
-
-      let errorMessage = 'Failed to load file'
-      if (axios.isAxiosError(err)) {
-        if (err.response?.status === 401) {
-          errorMessage =
-            'Authentication expired. Please log in again to view files.'
-        } else if (err.response?.data) {
-          try {
+        let errorMessage = 'Failed to load file'
+        if (axios.isAxiosError(err)) {
+          if (err.response?.status === 401) {
             errorMessage =
-              err.response.data.detail ||
-              err.response.data.error ||
-              errorMessage
-          } catch {
+              'Authentication expired. Please log in again to view files.'
+          } else if (err.response?.data) {
+            try {
+              errorMessage =
+                err.response.data.detail ||
+                err.response.data.error ||
+                errorMessage
+            } catch {
+              errorMessage = err.message || errorMessage
+            }
+          } else {
             errorMessage = err.message || errorMessage
           }
         } else {
-          errorMessage = err.message || errorMessage
+          errorMessage = err instanceof Error ? err.message : errorMessage
         }
-      } else {
-        errorMessage = err instanceof Error ? err.message : errorMessage
+
+        setError(errorMessage)
+        setLoading(false)
       }
-
-      setError(errorMessage)
-      setLoading(false)
     }
-  }, [fileId])
-
-  useEffect(() => {
-    if (isOpen && fileId) {
-      setLoading(true)
-      setError(null)
-      fetchFileAsBlob()
-    }
-
-    // Cleanup blob URL when component unmounts or modal closes
+    void fetchFileAsBlob()
     return () => {
-      if (blobUrl) {
-        URL.revokeObjectURL(blobUrl)
-        setBlobUrl(null)
-      }
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
     }
-  }, [isOpen, fileId, fetchFileAsBlob]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isOpen, fileId, attempt])
 
   const handleClose = () => {
+    setLoadedFile(null)
     setError(null)
     setLoading(false)
     setTab('document')
     setPage(null)
-    if (blobUrl) {
-      URL.revokeObjectURL(blobUrl)
-      setBlobUrl(null)
-    }
     onClose()
   }
 
@@ -168,12 +173,13 @@ const FileViewerModal = ({
   }
 
   const renderFileViewer = () => {
-    if (!blobUrl) return null
+    if (!currentFile || !blobUrl) return null
+    const spreadsheetFormat = getSpreadsheetFormat(fileName)
 
     return (
-      <div className='relative h-full'>
+      <div className='flex h-full min-h-0 flex-col gap-2'>
         {/* Action buttons */}
-        <div className='absolute top-4 right-4 z-10 flex space-x-2'>
+        <div className='flex shrink-0 justify-end gap-2'>
           <Button
             variant='outline'
             size='sm'
@@ -195,15 +201,21 @@ const FileViewerModal = ({
         </div>
 
         {/* File viewer */}
-        <iframe
-          key={page ?? 'all'}
-          src={page ? `${blobUrl}#page=${page}` : blobUrl}
-          className='h-full w-full rounded-md border-0'
-          title={fileName}
-          onLoad={handleIframeLoad}
-          onError={handleIframeError}
-          style={{ minHeight: '600px' }}
-        />
+        {spreadsheetFormat ? (
+          <SpreadsheetPreview
+            blob={currentFile.blob}
+            format={spreadsheetFormat}
+          />
+        ) : (
+          <iframe
+            key={page ?? 'all'}
+            src={page ? `${blobUrl}#page=${page}` : blobUrl}
+            className='min-h-0 w-full flex-1 rounded-md border-0'
+            title={fileName}
+            onLoad={handleIframeLoad}
+            onError={handleIframeError}
+          />
+        )}
       </div>
     )
   }
@@ -230,7 +242,7 @@ const FileViewerModal = ({
                 <Button
                   variant='outline'
                   size='sm'
-                  onClick={() => fetchFileAsBlob()}
+                  onClick={() => setAttempt((previous) => previous + 1)}
                 >
                   Try Again
                 </Button>
