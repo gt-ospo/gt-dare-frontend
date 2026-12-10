@@ -14,6 +14,13 @@ interface Props {
 const ResearchProjectCard = ({ project, onOpen, onEdit, onDelete }: Props) => {
   const isArchived = project.status === ResearchProjectStatus.ARCHIVED
 
+  let activity = `Updated ${formatRelativeDate(project.updatedAt)}`
+  if (project.lastRunAt === null) {
+    activity = `Created ${formatRelativeDate(project.createdAt)}`
+  } else if (project.lastRunAt) {
+    activity = `Last run ${formatRelativeDate(project.lastRunAt)}`
+  }
+
   return (
     <div
       role='button'
@@ -75,9 +82,7 @@ const ResearchProjectCard = ({ project, onOpen, onEdit, onDelete }: Props) => {
           <FileText className='h-3.5 w-3.5' />
           {project.sourceCount} sources
         </span>
-        <span className='ml-auto'>
-          Updated {formatRelativeDate(project.updatedAt)}
-        </span>
+        <span className='ml-auto'>{activity}</span>
       </div>
     </div>
   )
