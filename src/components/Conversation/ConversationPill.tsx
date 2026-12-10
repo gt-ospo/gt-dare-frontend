@@ -28,7 +28,7 @@ import ImagePreview from './ImagePreview'
 import ImageGenerationPanel from './ImageGenerationPanel'
 import AudioTranscriptionPanel from './AudioTranscriptionPanel'
 import VoiceModeButton from './VoiceModeButton'
-import { AlertCircle, ArrowUp, Pencil, Square, X } from 'lucide-react'
+import { AlertCircle, ArrowUp, Pencil, X } from 'lucide-react'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import clsx from 'clsx'
 import { useFeatureFlag } from '@/hooks/useFeatureFlag'
@@ -36,6 +36,7 @@ import { MCPServerSelector } from '@/components/MCP/MCPServerSelector'
 import { DareToolSelector } from '@/components/DareTools/DareToolSelector'
 import { QuillPicker } from './QuillPicker'
 import { useSocket } from '@/hooks/useSocket'
+import StopGenerationButton from './StopGenerationButton'
 
 const QUILLMARK_SERVER_SLUG = 'quillmark'
 
@@ -193,11 +194,6 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
         )
       }
     }
-  }
-
-  const handleStopGeneration = () => {
-    if (!activeConversation?.conversationId) return
-    stopGeneration(activeConversation.conversationId, streamingMessageId)
   }
 
   const handleSendMessage = () => {
@@ -380,15 +376,18 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
             <VoiceModeButton disabled={disabled} />
             {/* Send / Stop Button */}
             {streamingMessageId && !disabled ? (
-              <button
-                type='button'
-                className='flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-secondary text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none'
-                onClick={handleStopGeneration}
-                aria-label='Stop generating'
-                title='Stop generating'
-              >
-                <Square className='h-3 w-3 fill-current' />
-              </button>
+              <StopGenerationButton
+                key={`${activeConversation?.conversationId}:${streamingMessageId}`}
+                onStop={
+                  activeConversation
+                    ? () =>
+                        stopGeneration(
+                          activeConversation.conversationId,
+                          streamingMessageId
+                        )
+                    : undefined
+                }
+              />
             ) : (
               <button
                 type='button'
