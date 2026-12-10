@@ -32,6 +32,7 @@ import {
   socketContinueArtifact,
   socketPauseArtifact,
   socketStopGeneration,
+  type StopDispatch,
 } from '../redux/middleware/socketMiddleware'
 
 /**
@@ -115,11 +116,11 @@ export function useSocket() {
     [dispatch]
   )
 
+  const dispatchStop: StopDispatch = dispatch
   const stopGeneration = useCallback(
-    (conversationId: string, messageId?: string) => {
-      dispatch(socketStopGeneration(conversationId, messageId))
-    },
-    [dispatch]
+    (conversationId: string, messageId?: string) =>
+      dispatchStop(socketStopGeneration(conversationId, messageId)),
+    [dispatchStop]
   )
 
   return {

@@ -83,7 +83,7 @@ export interface ClientToServerEvents {
   ) => void
   stop_generation: (
     data: { conversationId: string; messageId?: string },
-    callback: (response: SocketResponse) => void
+    callback: (response: { success?: boolean; error?: string }) => void
   ) => void
 }
 
@@ -214,6 +214,12 @@ export type SocketAction =
 // MIDDLEWARE
 // ════════════════════════════════════════════════════════════════════════════
 
+export type StopFailure = string | null
+export type StopDispatch = (
+  action: ReturnType<typeof socketStopGeneration>
+) => Promise<StopFailure>
+const STOP_ACK_TIMEOUT_MS = 5000
+
 type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
 /**
@@ -225,7 +231,7 @@ type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
  * - Message sending
  * - Dispatching incoming events as Redux actions
  */
-export function createSocketMiddleware(): Middleware {
+export function createSocketMiddleware(): Middleware<StopDispatch> {
   let socket: TypedSocket | null = null
   const subscriptions = new Set<string>()
 
@@ -531,18 +537,37 @@ export function createSocketMiddleware(): Middleware {
       }
 
       case SOCKET_STOP_GENERATION: {
-        if (!socket?.connected) return next(typedAction)
-
-        socket.emit(
-          'stop_generation',
-          typedAction.payload as { conversationId: string; messageId?: string },
-          (response) => {
-            if (!response.success) {
-              console.warn('[Socket] stop_generation not applied', response)
-            }
-          }
-        )
-        break
+        const activeSocket = socket
+        if (!activeSocket?.connected) {
+          return Promise.resolve<StopFailure>(
+            'Chat is reconnecting. Try stopping the reply again in a moment.'
+          )
+        }
+        return new Promise<StopFailure>((resolve) => {
+          activeSocket
+            .timeout(STOP_ACK_TIMEOUT_MS)
+            .emit(
+              'stop_generation',
+              typedAction.payload as ReturnType<
+                typeof socketStopGeneration
+              >['payload'],
+              (error, response) => {
+                if (error || !response) {
+                  resolve(
+                    'The server did not confirm the stop request. Please try again.'
+                  )
+                } else if (response.success === true && !response.error) {
+                  resolve(null)
+                } else if (response.success === false && !response.error) {
+                  resolve('The server could not find a running reply to stop.')
+                } else {
+                  resolve(
+                    'The server could not stop this reply. Please try again.'
+                  )
+                }
+              }
+            )
+        })
       }
 
       // ─────────────────────────────────────────────────────────────────────
