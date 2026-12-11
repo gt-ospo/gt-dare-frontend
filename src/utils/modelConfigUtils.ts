@@ -1,3 +1,4 @@
+import type { PickerModel, WalletMeta } from '@/redux/types/conversation'
 import { MODEL_CONFIG } from '../config/modelConfig'
 
 export const getTemperatureColor = (temperature: number): string => {
@@ -52,3 +53,22 @@ export const getHistoryLimitDescription = (historyLimit: number): string => {
 export const DEFAULT_TEMPERATURE = MODEL_CONFIG.temperature
 export const DEFAULT_MAX_TOKENS = MODEL_CONFIG.maxTokens
 export const DEFAULT_HISTORY_LIMIT = MODEL_CONFIG.historyLimit
+
+/** Max-token default for a model: adaptive-thinking models share it with hidden thinking. */
+export const defaultMaxTokensFor = (model: PickerModel | undefined) =>
+  model?.supportsAdaptiveThinking
+    ? MODEL_CONFIG.adaptiveThinkingMaxTokens
+    : MODEL_CONFIG.maxTokens
+
+/** The sandbox is the provider's hosted container; gateways do not proxy it. */
+export const supportsCodeSandbox = (
+  model: PickerModel | undefined,
+  walletMeta: WalletMeta | null
+): boolean => {
+  const provider = model?.provider?.toLowerCase()
+  return (
+    (provider === 'openai' || provider === 'claude') &&
+    !model?.id.startsWith('litellm:') &&
+    walletMeta?.type !== 'LITELLM'
+  )
+}

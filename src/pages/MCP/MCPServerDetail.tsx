@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
+import { Markdown } from '@/components/Markdown/Markdown'
 import { useParams, useNavigate } from 'react-router-dom'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { useAppDispatch, useAppSelector } from '@/redux/hooks'
 import {
   getMcpServers,
@@ -41,6 +40,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { toast } from '@/utils/toast'
+import { INTEGRATIONS_PATH } from '@/routes/paths'
 
 /**
  * MCPServerDetail - Server detail page with connection management and tools list
@@ -176,7 +176,7 @@ const MCPServerDetail = () => {
       <Button
         variant='ghost'
         size='sm'
-        onClick={() => navigate('/mcp')}
+        onClick={() => navigate(INTEGRATIONS_PATH)}
         className='mb-2'
       >
         <ArrowLeft className='mr-2 h-4 w-4' />
@@ -300,9 +300,7 @@ const MCPServerDetail = () => {
               {showSetupGuide && (
                 <div className='max-h-64 overflow-y-auto bg-background p-4'>
                   <div className='prose prose-sm max-w-none dark:prose-invert'>
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {server.setupGuide}
-                    </ReactMarkdown>
+                    <Markdown content={server.setupGuide} />
                   </div>
                 </div>
               )}

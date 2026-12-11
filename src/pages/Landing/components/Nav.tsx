@@ -10,7 +10,7 @@ import { Container } from './primitives'
 import { LINKS } from '../links'
 
 const NAV_LINKS = [
-  { label: 'Home', to: '/' },
+  { label: 'Home', to: '/platform' },
   { label: 'About', to: '/about' },
 ]
 
@@ -39,8 +39,12 @@ export const Nav: React.FC = () => {
     >
       <Container className='flex h-16 items-center justify-between'>
         {/* Brand lockup */}
-        <Link to='/' className='flex items-center' aria-label='DARE — home'>
-          <Logo size='sm' showTagline />
+        <Link
+          to='/platform'
+          className='flex items-center'
+          aria-label='DARE — home'
+        >
+          <Logo size='sm' showTagline animated />
         </Link>
 
         {/* Desktop nav */}

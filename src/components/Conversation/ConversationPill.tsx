@@ -1,8 +1,6 @@
 import { useDispatch, useSelector } from 'react-redux'
 import {
   updateConversationInput,
-  updateActiveConversation,
-  updateSelectedTags,
   saveDraftForConversation,
   clearDraftForConversation,
   addAttachedImage,
@@ -12,12 +10,12 @@ import {
 } from '../../redux/conversationSlice'
 import { AppDispatch, RootState } from '../../redux/store'
 import ModelPicker from './ModelPicker/index'
+import { selectProjectById } from '@/redux/projectSlice'
+import { isEnsembleActive } from '@/utils/ensemble'
 import PromptSet from './PromptSet'
 import { Message } from '../../redux/types/conversation'
-import { useNavigate } from 'react-router-dom'
 import {
   sendMessage,
-  createConversation,
   updateConversation,
 } from '../../redux/asyncThunks/conversation'
 import ConversationFileSelect from './ConversationFileSelect'
@@ -28,7 +26,7 @@ import ImagePreview from './ImagePreview'
 import ImageGenerationPanel from './ImageGenerationPanel'
 import AudioTranscriptionPanel from './AudioTranscriptionPanel'
 import VoiceModeButton from './VoiceModeButton'
-import { AlertCircle, ArrowUp, Pencil, Square, X } from 'lucide-react'
+import { AlertCircle, ArrowUp, Pencil, X } from 'lucide-react'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import clsx from 'clsx'
 import { useFeatureFlag } from '@/hooks/useFeatureFlag'
@@ -36,6 +34,7 @@ import { MCPServerSelector } from '@/components/MCP/MCPServerSelector'
 import { DareToolSelector } from '@/components/DareTools/DareToolSelector'
 import { QuillPicker } from './QuillPicker'
 import { useSocket } from '@/hooks/useSocket'
+import StopGenerationButton from './StopGenerationButton'
 
 const QUILLMARK_SERVER_SLUG = 'quillmark'
 
@@ -75,12 +74,31 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
   const isSocketConnected = useSelector(
     (state: RootState) => state.socket.connected
   )
-  const navigate = useNavigate()
+  // The server refuses a send until this socket has joined the conversation's
+  // room, so sending waits for the join instead of losing the message.
+  const isJoined = useSelector(
+    (state: RootState) =>
+      state.socket.connected &&
+      !!activeConversation &&
+      state.socket.subscribedConversations.includes(
+        activeConversation.conversationId
+      )
+  )
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const selectedModel = useSelector(
     (state: RootState) => state.conversation.selectedModel
   )
-  const [pendingMessage, setPendingMessage] = useState<string | null>(null)
+  const ensemble = useSelector(
+    (state: RootState) => state.conversation.ensemble
+  )
+  const enableEnsemble = useFeatureFlag('enableEnsemble')
+  // A seated panel or council answers through its chairman, so it is a model
+  // choice in its own right.
+  const hasModelChoice =
+    selectedModel !== null || (enableEnsemble && isEnsembleActive(ensemble))
+  const project = useSelector((state: RootState) =>
+    selectProjectById(state, activeConversation?.project)
+  )
   const [showModelWarning, setShowModelWarning] = useState(false)
   const [modelPickerRequest, setModelPickerRequest] = useState(0)
   const [selectedQuill, setSelectedQuill] = useState<string | null>(null)
@@ -149,26 +167,6 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
     }
   }
 
-  useEffect(() => {
-    if (pendingMessage !== null && isSocketConnected && activeConversation) {
-      const newMessage: Partial<Message> = {
-        message: pendingMessage,
-      }
-      dispatch(sendMessage(newMessage))
-      dispatch(updateConversationInput(''))
-      dispatch(clearDraftForConversation(activeConversation.conversationId))
-      dispatch(clearAttachedImages())
-      clearPendingDraftSave()
-      setPendingMessage(null)
-    }
-  }, [
-    pendingMessage,
-    isSocketConnected,
-    activeConversation,
-    dispatch,
-    clearPendingDraftSave,
-  ])
-
   const handleQuillChange = (quillName: string | null) => {
     setSelectedQuill(quillName)
 
@@ -195,15 +193,11 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
     }
   }
 
-  const handleStopGeneration = () => {
-    if (!activeConversation?.conversationId) return
-    stopGeneration(activeConversation.conversationId, streamingMessageId)
-  }
-
   const handleSendMessage = () => {
-    if (disabled || !hasMessageContent || pendingMessage !== null) return
+    if (disabled || !activeConversation || !hasMessageContent || !isJoined)
+      return
 
-    if (selectedModel === null) {
+    if (!hasModelChoice) {
       setShowModelWarning(true)
       setModelPickerRequest((request) => request + 1)
       return
@@ -222,27 +216,12 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
 
     onMessageSent?.()
 
-    if (!activeConversation) {
-      setPendingMessage(messageText)
-      dispatch(updateSelectedTags([]))
-      dispatch(createConversation())
-        .unwrap()
-        .then((newConversation) => {
-          dispatch(updateActiveConversation(newConversation))
-          navigate(`/conversation/${newConversation.conversationId}`)
-        })
-        .catch((error) => {
-          console.error('Error creating conversation:', error)
-          setPendingMessage(null)
-        })
-    } else {
-      dispatch(sendMessage(newMessage))
-      dispatch(updateConversationInput(''))
-      dispatch(clearDraftForConversation(activeConversation.conversationId))
-      dispatch(clearAttachedImages())
-      if (editMessageId && onCancelEdit) {
-        onCancelEdit()
-      }
+    dispatch(sendMessage(newMessage))
+    dispatch(updateConversationInput(''))
+    dispatch(clearDraftForConversation(activeConversation.conversationId))
+    dispatch(clearAttachedImages())
+    if (editMessageId && onCancelEdit) {
+      onCancelEdit()
     }
 
     // Quill hint is attached to the outgoing message — clear the selection
@@ -300,10 +279,10 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
   }
 
   useEffect(() => {
-    if (selectedModel !== null) {
+    if (hasModelChoice) {
       setShowModelWarning(false)
     }
-  }, [selectedModel])
+  }, [hasModelChoice])
 
   useEffect(() => {
     const textarea = textareaRef.current
@@ -365,7 +344,9 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
                 ? 'Select a conversation to start chatting'
                 : hasAttachedImages
                   ? 'Add a message (optional)'
-                  : 'Type message'
+                  : project
+                    ? `Ask anything in ${project.name}`
+                    : 'Type message'
             }
             disabled={disabled}
             className={clsx(
@@ -380,24 +361,26 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
             <VoiceModeButton disabled={disabled} />
             {/* Send / Stop Button */}
             {streamingMessageId && !disabled ? (
-              <button
-                type='button'
-                className='flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-secondary text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none'
-                onClick={handleStopGeneration}
-                aria-label='Stop generating'
-                title='Stop generating'
-              >
-                <Square className='h-3 w-3 fill-current' />
-              </button>
+              <StopGenerationButton
+                key={`${activeConversation?.conversationId}:${streamingMessageId}`}
+                onStop={
+                  activeConversation
+                    ? () =>
+                        stopGeneration(
+                          activeConversation.conversationId,
+                          streamingMessageId
+                        )
+                    : undefined
+                }
+              />
             ) : (
               <button
                 type='button'
-                disabled={
-                  disabled || !hasMessageContent || pendingMessage !== null
-                }
+                disabled={disabled || !hasMessageContent || !isJoined}
+                title={isJoined ? undefined : 'Connecting to the chat…'}
                 className={clsx(
                   'flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
-                  disabled || !hasMessageContent || pendingMessage !== null
+                  disabled || !hasMessageContent || !isJoined
                     ? 'cursor-not-allowed bg-muted text-muted-foreground'
                     : 'cursor-pointer bg-secondary text-secondary-foreground hover:bg-secondary/80'
                 )}

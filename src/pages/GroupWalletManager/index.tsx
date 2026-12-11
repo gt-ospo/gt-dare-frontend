@@ -21,6 +21,7 @@ import { toast } from '@/utils/toast'
 import {
   AllocateModal,
   BudgetCard,
+  GatewayAllowanceCard,
   GroupPolicyCard,
   MemberBalancesTable,
   OwnedGroupsList,
@@ -116,22 +117,31 @@ const GroupWalletManager = () => {
       </motion.div>
 
       <div className='grid gap-4 lg:grid-cols-[320px_1fr]'>
-        <OwnedGroupsList
-          groups={ownedGroups}
-          selectedGroupId={selectedGroupId}
-          onSelect={setSelectedGroupId}
-        />
+        <div data-tour='group-wallet-groups'>
+          <OwnedGroupsList
+            groups={ownedGroups}
+            selectedGroupId={selectedGroupId}
+            onSelect={setSelectedGroupId}
+          />
+        </div>
 
         <div className='space-y-4'>
           {selectedGroup ? (
             <>
-              <BudgetCard
-                groupWallet={selectedGroup.groupWallet}
-                accessCode={selectedGroup.accessCode}
-              />
+              <div data-tour='group-wallet-budget'>
+                <BudgetCard
+                  groupWallet={selectedGroup.groupWallet}
+                  accessCode={selectedGroup.accessCode}
+                />
+              </div>
 
               {selectedGroup.groupWallet ? (
-                <GroupPolicyCard groupWallet={selectedGroup.groupWallet} />
+                <>
+                  <GroupPolicyCard groupWallet={selectedGroup.groupWallet} />
+                  <GatewayAllowanceCard
+                    groupWallet={selectedGroup.groupWallet}
+                  />
+                </>
               ) : (
                 <Card>
                   <CardHeader>
@@ -144,11 +154,12 @@ const GroupWalletManager = () => {
                 </Card>
               )}
 
-              <Card>
+              <Card data-tour='group-wallet-members'>
                 <CardHeader>
                   <CardTitle>Members</CardTitle>
                   <CardDescription>
-                    Balances and effective refill policies for everyone in{' '}
+                    Balances, refill policies and gateway allowance use for
+                    everyone in{' '}
                     <span className='font-medium'>
                       {selectedGroup.accessCode}
                     </span>

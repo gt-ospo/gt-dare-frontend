@@ -32,6 +32,7 @@ import {
   socketContinueArtifact,
   socketPauseArtifact,
   socketStopGeneration,
+  type StopDispatch,
 } from '../redux/middleware/socketMiddleware'
 
 /**
@@ -46,8 +47,8 @@ export function useSocket() {
     (state: RootState) => state.socket.subscribedConversations
   )
   const error = useSelector((state: RootState) => state.socket.error)
-  const creditError = useSelector(
-    (state: RootState) => state.socket.creditError
+  const billingError = useSelector(
+    (state: RootState) => state.socket.billingError
   )
 
   // Actions
@@ -115,11 +116,11 @@ export function useSocket() {
     [dispatch]
   )
 
+  const dispatchStop: StopDispatch = dispatch
   const stopGeneration = useCallback(
-    (conversationId: string, messageId?: string) => {
-      dispatch(socketStopGeneration(conversationId, messageId))
-    },
-    [dispatch]
+    (conversationId: string, messageId?: string) =>
+      dispatchStop(socketStopGeneration(conversationId, messageId)),
+    [dispatchStop]
   )
 
   return {
@@ -127,7 +128,7 @@ export function useSocket() {
     isConnected,
     subscriptions,
     error,
-    creditError,
+    billingError,
 
     // Actions
     connect,

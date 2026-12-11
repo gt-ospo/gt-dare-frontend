@@ -1,6 +1,10 @@
 import { baseRequest } from '@/utils/requests'
 import { METHOD } from '@/utils/constants/requests'
 import {
+  BulkTagRequest,
+  BulkTagResponse,
+  ContentMatch,
+  DeletedFile,
   FileViewerCapabilities,
   FileReprocessingRequest,
   DocumentMap,
@@ -13,15 +17,45 @@ import {
   MyFolder,
   VisionModelCatalog,
   VisionModelCandidate,
+  EmbeddingModelCatalog,
 } from '@/redux/types/files'
 import { FileStatus } from '@/utils/constants/file'
 
-export const getFilesAPI = async (): Promise<{ results: MyFile[] }> => {
-  return await baseRequest<{ results: MyFile[] }>({
+export const getFilesAPI = async (): Promise<{
+  results: MyFile[]
+  next?: string | null
+}> => {
+  return await baseRequest<{ results: MyFile[]; next?: string | null }>({
     url: 'api/files/',
     method: METHOD.GET,
   })
 }
+
+export const getDeletedFilesAPI = async (): Promise<DeletedFile[]> =>
+  (
+    await baseRequest<{ results: DeletedFile[] }>({
+      url: 'api/files/deleted/',
+      method: METHOD.GET,
+    })
+  ).results
+
+export const restoreFilesAPI = async (
+  fileIds: number[]
+): Promise<{ restored: number }> =>
+  baseRequest<{ restored: number }>({
+    url: 'api/files/restore/',
+    method: METHOD.POST,
+    data: { fileIds },
+  })
+
+export const purgeFilesAPI = async (
+  fileIds: number[]
+): Promise<{ deleted: number }> =>
+  baseRequest<{ deleted: number }>({
+    url: 'api/files/purge/',
+    method: METHOD.POST,
+    data: { fileIds },
+  })
 
 export const getFilesByOwnerAPI = async (
   ownerId: number
@@ -79,6 +113,12 @@ export const getVisionModelsAPI = async (): Promise<VisionModelCatalog> => {
   })
   return parseVisionModelCatalog(response)
 }
+
+export const getEmbeddingModelsAPI = async (): Promise<EmbeddingModelCatalog> =>
+  baseRequest<EmbeddingModelCatalog>({
+    url: 'api/files/embedding-models/',
+    method: METHOD.GET,
+  })
 
 export const updateVisionModelAPI = async (
   modelIdentifier: string
@@ -165,18 +205,12 @@ export const getElementImageAPI = async (
   return blob
 }
 
-export const deleteFileAPI = async (id: number): Promise<void> => {
-  await baseRequest<void>({
-    url: `api/files/${id}/`,
-    method: METHOD.DELETE,
-  })
-}
-
-export const deleteMultipleFilesAPI = async (
+/** Move files to Recently deleted, where they can be restored or purged. */
+export const trashFilesAPI = async (
   fileIds: number[]
-): Promise<void> => {
-  await baseRequest<void>({
-    url: 'api/files/bulk-delete/',
+): Promise<{ deleted: number }> => {
+  return await baseRequest<{ deleted: number }>({
+    url: 'api/files/trash/',
     method: METHOD.POST,
     data: { fileIds },
   })
@@ -247,12 +281,13 @@ export const updateFolderAPI = async (
 
 export const moveFilesToFolderAPI = async (
   fileIds: number[],
-  folderId: number
+  folderId: number,
+  sourceFolderId: number | null
 ): Promise<void> => {
   await baseRequest<void>({
-    url: 'api/files/move/',
+    url: 'api/files/organize-folders/',
     method: METHOD.POST,
-    data: { fileIds, folderId },
+    data: { fileIds, folderId, sourceFolderId },
   })
 }
 
@@ -285,6 +320,9 @@ export const uploadFolderAPI = async (data: FormData): Promise<MyFolder> => {
     data,
     headers: {
       'Content-Type': 'multipart/form-data',
+    },
+    statusMessages: {
+      413: 'This folder is too large to upload at once. Try fewer files, or upload files separately and move them into a folder.',
     },
   })
 }
@@ -368,4 +406,40 @@ export const reprocessFileAPI = async ({
     url: `api/files/${fileId}/reprocess/`,
     method: METHOD.POST,
     data,
+  })
+
+export const bulkTagFilesAPI = async (
+  request: BulkTagRequest
+): Promise<BulkTagResponse> =>
+  await baseRequest<BulkTagResponse>({
+    url: 'api/files/bulk-tags/',
+    method: METHOD.POST,
+    data: request,
+  })
+
+export const bulkUntagFilesAPI = async (
+  request: BulkTagRequest
+): Promise<BulkTagResponse> =>
+  await baseRequest<BulkTagResponse>({
+    url: 'api/files/bulk-untag/',
+    method: METHOD.POST,
+    data: request,
+  })
+
+export const searchFileContentsAPI = async (
+  query: string
+): Promise<{ results: ContentMatch[] }> =>
+  await baseRequest<{ results: ContentMatch[] }>({
+    url: 'api/files/content-search/',
+    method: METHOD.GET,
+    params: { q: query },
+  })
+
+export const fetchFileBlobAPI = async (
+  fileId: number
+): Promise<{ blob: Blob; filename: string }> =>
+  await baseRequest({
+    url: `api/files/${fileId}/view/`,
+    method: METHOD.GET,
+    responseType: 'blob',
   })

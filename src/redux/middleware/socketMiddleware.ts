@@ -14,7 +14,7 @@
  *   3. Listen for incoming actions in reducers
  */
 
-import type { Middleware } from '@reduxjs/toolkit'
+import type { Middleware, ThunkDispatch, UnknownAction } from '@reduxjs/toolkit'
 
 // Internal action type for middleware
 interface SocketActionWithPayload {
@@ -25,6 +25,8 @@ import { io, Socket } from 'socket.io-client'
 import { config } from '@/config/environment'
 import { SOCKET_RECONNECT_POLICY } from '@/config/socket'
 import { debugLog } from '@/utils/debugLogger'
+import { SenderType } from '@/utils/constants/conversation'
+import { getWallets } from '@/redux/asyncThunks/billing'
 import {
   captureSocketFailure,
   recordSocketLifecycle,
@@ -83,7 +85,7 @@ export interface ClientToServerEvents {
   ) => void
   stop_generation: (
     data: { conversationId: string; messageId?: string },
-    callback: (response: SocketResponse) => void
+    callback: (response: { success?: boolean; error?: string }) => void
   ) => void
 }
 
@@ -97,6 +99,12 @@ export interface SocketMessage {
   type: string
   [key: string]: unknown
 }
+
+/** The completed AI reply; the backend sends it only after the turn is billed. */
+export const isFinalAiMessage = (data: SocketMessage): boolean =>
+  data.type === 'message' &&
+  data.streaming === false &&
+  data.senderType !== SenderType.PLAYER
 
 // ════════════════════════════════════════════════════════════════════════════
 // ACTION TYPES
@@ -214,6 +222,12 @@ export type SocketAction =
 // MIDDLEWARE
 // ════════════════════════════════════════════════════════════════════════════
 
+export type StopFailure = string | null
+export type StopDispatch = (
+  action: ReturnType<typeof socketStopGeneration>
+) => Promise<StopFailure>
+const STOP_ACK_TIMEOUT_MS = 5000
+
 type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
 /**
@@ -225,7 +239,7 @@ type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
  * - Message sending
  * - Dispatching incoming events as Redux actions
  */
-export function createSocketMiddleware(): Middleware {
+export function createSocketMiddleware(): Middleware<StopDispatch> {
   let socket: TypedSocket | null = null
   const subscriptions = new Set<string>()
 
@@ -348,6 +362,12 @@ export function createSocketMiddleware(): Middleware {
         // Incoming messages → dispatch as actions
         socket.on('message', (data) => {
           dispatch({ type: `socket/${data.type}`, payload: data })
+          // Refresh the header balance so it tracks spend without a reload.
+          if (isFinalAiMessage(data)) {
+            void (dispatch as ThunkDispatch<unknown, unknown, UnknownAction>)(
+              getWallets()
+            )
+          }
         })
 
         break
@@ -438,12 +458,19 @@ export function createSocketMiddleware(): Middleware {
         socket.emit(
           'send_message',
           typedAction.payload as Record<string, unknown>,
-          (response) => {
-            if (!response.success) {
-              dispatch({
-                type: 'socket/sendError',
-                payload: { error: response.error },
-              })
+          (response: unknown) => {
+            const reply =
+              response !== null &&
+              typeof response === 'object' &&
+              !Array.isArray(response)
+                ? (response as { success?: unknown; error?: unknown })
+                : null
+            if (reply?.success !== true) {
+              const error =
+                typeof reply?.error === 'string' && reply.error.trim()
+                  ? reply.error
+                  : 'The server did not confirm that your message was sent. Check the conversation before retrying.'
+              dispatch({ type: 'socket/sendError', payload: { error } })
             }
           }
         )
@@ -531,18 +558,37 @@ export function createSocketMiddleware(): Middleware {
       }
 
       case SOCKET_STOP_GENERATION: {
-        if (!socket?.connected) return next(typedAction)
-
-        socket.emit(
-          'stop_generation',
-          typedAction.payload as { conversationId: string; messageId?: string },
-          (response) => {
-            if (!response.success) {
-              console.warn('[Socket] stop_generation not applied', response)
-            }
-          }
-        )
-        break
+        const activeSocket = socket
+        if (!activeSocket?.connected) {
+          return Promise.resolve<StopFailure>(
+            'Chat is reconnecting. Try stopping the reply again in a moment.'
+          )
+        }
+        return new Promise<StopFailure>((resolve) => {
+          activeSocket
+            .timeout(STOP_ACK_TIMEOUT_MS)
+            .emit(
+              'stop_generation',
+              typedAction.payload as ReturnType<
+                typeof socketStopGeneration
+              >['payload'],
+              (error, response) => {
+                if (error || !response) {
+                  resolve(
+                    'The server did not confirm the stop request. Please try again.'
+                  )
+                } else if (response.success === true && !response.error) {
+                  resolve(null)
+                } else if (response.success === false && !response.error) {
+                  resolve('The server could not find a running reply to stop.')
+                } else {
+                  resolve(
+                    'The server could not stop this reply. Please try again.'
+                  )
+                }
+              }
+            )
+        })
       }
 
       // ─────────────────────────────────────────────────────────────────────

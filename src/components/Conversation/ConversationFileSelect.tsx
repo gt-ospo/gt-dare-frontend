@@ -20,6 +20,7 @@ import {
   updateSelectedTags,
   updateSelectedFolders,
   updateSelectedLibraries,
+  setSourcePickerOpen,
 } from '@/redux/conversationSlice'
 import {
   selectAddedLibraries,
@@ -33,6 +34,7 @@ import type { SharedLibrary } from '@/redux/types/library'
 import { useDebounce } from '@/utils/debounce'
 import { useOwnerFiles } from '@/hooks/useOwnerFiles'
 import { getConversationFileOwnerId } from '@/hooks/useConversationFiles'
+import { selectProjectById } from '@/redux/projectSlice'
 
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -47,6 +49,15 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs'
 import ModelContextSettings from './ModelContextSettings'
 import { FileStatus } from '@/utils/constants/file'
+import { supportsCodeSandbox } from '@/utils/modelConfigUtils'
+import { isSpreadsheetFile } from '@/utils/spreadsheet/protocol'
+
+// Tables are searched by a summary card, so their parser is not the story.
+const sourceLabel = (
+  name: string,
+  parserName: keyof typeof DOCUMENT_PARSER_LABELS
+): string =>
+  isSpreadsheetFile(name) ? 'Table' : DOCUMENT_PARSER_LABELS[parserName]
 
 const ConversationFileSelect: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>()
@@ -58,6 +69,19 @@ const ConversationFileSelect: React.FC = () => {
   )
   const selectedEmbeddings = useSelector(
     (state: RootState) => state.conversation.selectedEmbeddings
+  )
+  const sandboxOn = useSelector(
+    (state: RootState) =>
+      state.conversation.activeConversation?.codeSandboxEnabled ??
+      state.conversation.codeSandboxEnabled
+  )
+  const sandboxAvailable = useSelector((state: RootState) =>
+    supportsCodeSandbox(
+      state.conversation.pickerEntries.find(
+        (entry) => entry.id === state.conversation.selectedModel
+      ),
+      state.conversation.activeWalletMeta
+    )
   )
   const selectedMediaFiles = useSelector(
     (state: RootState) => state.conversation.selectedMediaFiles
@@ -77,11 +101,21 @@ const ConversationFileSelect: React.FC = () => {
     (state: RootState) => state.conversation.activeConversation
   )
   const user = useSelector((state: RootState) => state.user.user)
+  const project = useSelector((state: RootState) =>
+    selectProjectById(state, activeConversation?.project)
+  )
 
-  const [open, setOpen] = useState(false)
+  const open = useSelector(
+    (state: RootState) => state.conversation.sourcePickerOpen
+  )
+  const setOpen = useCallback(
+    (next: boolean) => dispatch(setSourcePickerOpen(next)),
+    [dispatch]
+  )
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectionDirty, setSelectionDirty] = useState(false)
+  const [showAllSources, setShowAllSources] = useState(false)
   const [activeTab, setActiveTab] = useState<
     'files' | 'embeddings' | 'media' | 'tags' | 'folders' | 'libraries'
   >('embeddings')
@@ -94,7 +128,27 @@ const ConversationFileSelect: React.FC = () => {
 
   useEffect(() => {
     setSelectionDirty(false)
-  }, [activeConversation?.conversationId])
+    setShowAllSources(false)
+    setOpen(false)
+  }, [activeConversation?.conversationId, setOpen])
+
+  // A project chat lists only the project's sources, plus anything already
+  // selected so it can still be unchecked. Media and tags are never scoped.
+  const projectScope = useMemo(() => {
+    if (!project) return null
+    const { fileIds, folderIds, libraryIds } = project
+    if (fileIds.length + folderIds.length + libraryIds.length === 0) return null
+    const fileSet = new Set(fileIds)
+    folders
+      .filter((folder) => folderIds.includes(folder.id))
+      .forEach((folder) => folder.files.forEach((f) => fileSet.add(f.id)))
+    return {
+      fileIds: fileSet,
+      folderIds: new Set(folderIds),
+      libraryIds: new Set(libraryIds),
+    }
+  }, [project, folders])
+  const scope = showAllSources ? null : projectScope
 
   // Fetch and merge owner files for forked or shared conversations
   const effectiveOwnerId = getConversationFileOwnerId(activeConversation)
@@ -163,9 +217,24 @@ const ConversationFileSelect: React.FC = () => {
         isOwnerFile || file.vectorDbSource === user.vectorDb
       const isProcessed = file.status === FileStatus.PROCESSED
       const isNotMedia = !file.isMedia // Exclude media files from document tabs
-      return matchesSearch && matchesVectorDb && isProcessed && isNotMedia
+      const inScope =
+        !scope ||
+        scope.fileIds.has(file.id) ||
+        selectedEmbeddings.some((f) => f.id === file.id) ||
+        selectedFiles.some((f) => f.id === file.id)
+      return (
+        matchesSearch && matchesVectorDb && isProcessed && isNotMedia && inScope
+      )
     })
-  }, [allFiles, ownerFiles, searchQuery, user])
+  }, [
+    allFiles,
+    ownerFiles,
+    searchQuery,
+    user,
+    scope,
+    selectedEmbeddings,
+    selectedFiles,
+  ])
 
   const filteredMediaFiles = useMemo(() => {
     return allFiles.filter((file) => {
@@ -185,16 +254,24 @@ const ConversationFileSelect: React.FC = () => {
   }, [tags, searchQuery])
 
   const filteredFolders = useMemo(() => {
-    return folders.filter((folder) =>
-      folder.name.toLowerCase().includes(searchQuery.toLowerCase())
+    return folders.filter(
+      (folder) =>
+        folder.name.toLowerCase().includes(searchQuery.toLowerCase()) &&
+        (!scope ||
+          scope.folderIds.has(folder.id) ||
+          selectedFolders.some((f) => f.id === folder.id))
     )
-  }, [folders, searchQuery])
+  }, [folders, searchQuery, scope, selectedFolders])
 
   const filteredLibraries = useMemo(() => {
-    return addedLibraries.filter((library) =>
-      library.name.toLowerCase().includes(searchQuery.toLowerCase())
+    return addedLibraries.filter(
+      (library) =>
+        library.name.toLowerCase().includes(searchQuery.toLowerCase()) &&
+        (!scope ||
+          scope.libraryIds.has(library.id) ||
+          selectedLibraries.some((l) => l.id === library.id))
     )
-  }, [addedLibraries, searchQuery])
+  }, [addedLibraries, searchQuery, scope, selectedLibraries])
 
   const handleToggleFile = (file: MyFile) => {
     const newSelectedFiles = selectedFiles.some((f) => f.id === file.id)
@@ -259,6 +336,18 @@ const ConversationFileSelect: React.FC = () => {
     { n: selectedLibraries.length, label: 'libraries' },
   ]
   const totalSelected = selectionCounts.reduce((sum, c) => sum + c.n, 0)
+  // Tables ticked under either tab are sent to the sandbox.
+  const isTable = (file: MyFile) => isSpreadsheetFile(file.name ?? '')
+  const tableInFiles = selectedFiles.some(isTable)
+  const tableInEmbeddings = selectedEmbeddings.some(isTable)
+  const tableHint =
+    tableInFiles || tableInEmbeddings
+      ? sandboxOn && sandboxAvailable
+        ? 'Code sandbox is on: the AI will analyze the whole table.'
+        : sandboxAvailable
+          ? 'To process this file or run any calculations on it, turn on Code sandbox in chat settings.'
+          : "This model can't run code. To process this file or run any calculations on it, pick an OpenAI or Claude model and turn on Code sandbox."
+      : null
   const selectionSummary = selectionCounts
     .filter((c) => c.n > 0)
     .map((c) => `${c.n} ${c.label}`)
@@ -323,6 +412,24 @@ const ConversationFileSelect: React.FC = () => {
               </SettingsPopover>
             </div>
 
+            {projectScope && project && (
+              <div className='flex items-center justify-between gap-2 text-xs text-muted-foreground'>
+                <span className='truncate'>
+                  {showAllSources
+                    ? 'Showing all your sources'
+                    : `Showing sources in ${project.name}`}
+                </span>
+                <Button
+                  variant='link'
+                  size='sm'
+                  onClick={() => setShowAllSources((v) => !v)}
+                  className='h-auto shrink-0 p-0 text-xs'
+                >
+                  {showAllSources ? 'Project only' : 'Show all'}
+                </Button>
+              </div>
+            )}
+
             <Tabs
               value={activeTab}
               onValueChange={(value) =>
@@ -331,40 +438,40 @@ const ConversationFileSelect: React.FC = () => {
                 )
               }
             >
-              <TabsList className='grid w-full grid-cols-6 border-border bg-muted/50'>
+              <TabsList className='flex w-full overflow-x-auto border-border bg-muted/50'>
                 <TabsTrigger
                   value='embeddings'
-                  className='text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
+                  className='flex-auto px-1 text-xs text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
                 >
                   Embeddings
                 </TabsTrigger>
                 <TabsTrigger
                   value='files'
-                  className='text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
+                  className='flex-auto px-1 text-xs text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
                 >
                   Files
                 </TabsTrigger>
                 <TabsTrigger
                   value='media'
-                  className='text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
+                  className='flex-auto px-1 text-xs text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
                 >
                   Media
                 </TabsTrigger>
                 <TabsTrigger
                   value='tags'
-                  className='text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
+                  className='flex-auto px-1 text-xs text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
                 >
                   Tags
                 </TabsTrigger>
                 <TabsTrigger
                   value='folders'
-                  className='text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
+                  className='flex-auto px-1 text-xs text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
                 >
                   Folders
                 </TabsTrigger>
                 <TabsTrigger
                   value='libraries'
-                  className='text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
+                  className='flex-auto px-1 text-xs text-foreground hover:bg-accent hover:text-accent-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs'
                 >
                   Libraries
                 </TabsTrigger>
@@ -396,7 +503,7 @@ const ConversationFileSelect: React.FC = () => {
                           {file.name}
                           {file.parserName && (
                             <span className='ml-2 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground'>
-                              {DOCUMENT_PARSER_LABELS[file.parserName]}
+                              {sourceLabel(file.name ?? '', file.parserName)}
                             </span>
                           )}
                         </span>
@@ -442,7 +549,7 @@ const ConversationFileSelect: React.FC = () => {
                           {file.name}
                           {file.parserName && (
                             <span className='ml-2 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground'>
-                              {DOCUMENT_PARSER_LABELS[file.parserName]}
+                              {sourceLabel(file.name ?? '', file.parserName)}
                             </span>
                           )}
                         </span>
@@ -488,7 +595,7 @@ const ConversationFileSelect: React.FC = () => {
                           {file.name}
                           {file.parserName && (
                             <span className='ml-2 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground'>
-                              {DOCUMENT_PARSER_LABELS[file.parserName]}
+                              {sourceLabel(file.name ?? '', file.parserName)}
                             </span>
                           )}
                         </span>
@@ -661,6 +768,11 @@ const ConversationFileSelect: React.FC = () => {
               {totalSelected > 0 && (
                 <p className='px-1 text-xs text-muted-foreground'>
                   {selectionSummary}
+                </p>
+              )}
+              {tableHint && (
+                <p className='rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground'>
+                  {tableHint}
                 </p>
               )}
               <div className='flex items-center justify-between'>

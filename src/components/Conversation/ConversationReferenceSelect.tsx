@@ -37,10 +37,12 @@ import { Slider } from '../ui/slider'
 import { Badge } from '../ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
 import ConversationSummarySelect from './ConversationSummarySelect'
+import { MEMORY_PATH } from '@/routes/paths'
 
 const ConversationReferenceSelect: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>()
   const enableMemory = useFeatureFlag('enableMemory')
+  const summariesEnabled = useFeatureFlag('conversationSummaries')
   const conversations = useSelector(
     (state: RootState) => state.conversation.conversations
   )
@@ -274,7 +276,7 @@ const ConversationReferenceSelect: React.FC = () => {
                     </>
                   )}{' '}
                   <Link
-                    to='/memory'
+                    to={MEMORY_PATH}
                     onClick={() => setOpen(false)}
                     className='font-medium text-foreground underline underline-offset-2 hover:text-dare'
                   >
@@ -430,7 +432,10 @@ const ConversationReferenceSelect: React.FC = () => {
                     </div>
                   </div>
                 )}
-                <ConversationSummarySelect searchQuery={searchQuery} />
+                <ConversationSummarySelect
+                  searchQuery={searchQuery}
+                  summariesEnabled={summariesEnabled}
+                />
               </TabsContent>
             </Tabs>
 
@@ -438,7 +443,9 @@ const ConversationReferenceSelect: React.FC = () => {
               <p className='text-xs text-muted-foreground'>
                 {activeTab === 'references'
                   ? 'Referenced conversations provide extra context for the current chat.'
-                  : 'Conversation summaries refresh after every 5 completed assistant responses in a conversation.'}
+                  : summariesEnabled
+                    ? 'Conversation summaries refresh after every 5 completed assistant responses in a conversation.'
+                    : 'New conversation summaries are not being created on this server. Existing summaries can still be used.'}
               </p>
             </div>
           </div>

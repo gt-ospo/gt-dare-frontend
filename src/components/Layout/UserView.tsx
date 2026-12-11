@@ -6,11 +6,17 @@ import SystemBanner from './SystemBanner'
 import ToastContainer from '@/components/ui/ToastContainer'
 import { useAppDispatch, useAppSelector } from '@/redux/hooks'
 import { fetchOwnedGroups } from '@/redux/asyncThunks/billing'
+import { fetchUnseenReleaseNotes } from '@/redux/asyncThunks/releaseNotes'
+import { selectUnseenReleaseNotesStatus } from '@/redux/releaseNotesSlice'
+import { WhatsNewDialog } from '@/components/ReleaseNotes/WhatsNewDialog'
 
 const UserView: React.FC = () => {
   const dispatch = useAppDispatch()
   const ownedGroupsLoaded = useAppSelector(
     (state) => state.billing.ownedGroupsLoaded
+  )
+  const unseenReleaseNotesStatus = useAppSelector(
+    selectUnseenReleaseNotesStatus
   )
 
   useEffect(() => {
@@ -19,17 +25,24 @@ const UserView: React.FC = () => {
     }
   }, [dispatch, ownedGroupsLoaded])
 
+  useEffect(() => {
+    if (unseenReleaseNotesStatus === 'idle') {
+      dispatch(fetchUnseenReleaseNotes())
+    }
+  }, [dispatch, unseenReleaseNotesStatus])
+
   return (
-    <div className='flex h-screen flex-col'>
+    <div className='flex h-screen flex-col print:h-auto'>
       <Header />
       <SystemBanner />
-      <div className='flex min-h-0 flex-1 overflow-hidden'>
+      <div className='flex min-h-0 flex-1 overflow-hidden print:block print:overflow-visible'>
         <SideBar />
-        <main className='min-h-0 min-w-0 flex-1 overflow-auto'>
+        <main className='min-h-0 min-w-0 flex-1 overflow-auto print:overflow-visible'>
           <Outlet />
         </main>
       </div>
       <ToastContainer />
+      <WhatsNewDialog />
     </div>
   )
 }

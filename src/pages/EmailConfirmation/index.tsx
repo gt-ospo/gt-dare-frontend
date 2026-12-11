@@ -3,16 +3,30 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import AuthFormFooter from '../../components/Auth/AuthFormFooter'
 import AuthCard from '../../components/Auth/AuthCard'
+import ResendVerificationNotice from '../../components/Auth/ResendVerificationNotice'
+import { verificationGuidance } from '../../components/Auth/verificationMessages'
 import * as Yup from 'yup'
 import { AppDispatch } from '../../redux/store'
 import { resendVerification } from '../../redux/asyncThunks/user'
+import { EmailVerificationSentResponse } from '@/redux/types/auth'
+
+interface EmailConfirmationState {
+  email: string
+  emailDeliveryConfigured?: boolean
+}
 
 const EmailConfirmationScreen: React.FC = () => {
   const navigate = useNavigate()
   const dispatch = useDispatch<AppDispatch>()
   const location = useLocation()
-  const email = location.state?.email
-  const [resendSuccess, setResendSuccess] = useState(false)
+  const state = location.state as EmailConfirmationState | null
+  const email = state?.email
+  const [resendResult, setResendResult] =
+    useState<EmailVerificationSentResponse | null>(null)
+  const [sending, setSending] = useState(false)
+  const [resendError, setResendError] = useState(false)
+  const emailDeliveryConfigured =
+    resendResult?.emailDeliveryConfigured ?? state?.emailDeliveryConfigured
 
   useEffect(() => {
     if (!email) {
@@ -21,48 +35,44 @@ const EmailConfirmationScreen: React.FC = () => {
   }, [email, navigate])
 
   const handleResendVerification = async () => {
+    if (!email || sending) return
+    setSending(true)
+    setResendError(false)
+    setResendResult(null)
     try {
-      const resultAction = await dispatch(
-        resendVerification({ email })
-      ).unwrap()
-      if (resendVerification.rejected.match(resultAction)) {
-        return
-      }
-      setResendSuccess(true)
-    } catch (err) {
-      console.error('Failed to resend verification email:', err)
+      setResendResult(await dispatch(resendVerification({ email })).unwrap())
+    } catch {
+      setResendError(true)
+    } finally {
+      setSending(false)
     }
-  }
-
-  const handleSubmit = () => {
-    navigate('/login')
-  }
-
-  const formikConfig = {
-    initialValues: {},
-    validationSchema: Yup.object({}),
-    onSubmit: handleSubmit,
   }
 
   return (
     <AuthCard
       title='Email Confirmation'
-      subtitle='A verification link has been sent to your email. Please check your email and click on the link to verify your account.'
+      subtitle={`Your account requires email verification before you can sign in. ${verificationGuidance(emailDeliveryConfigured)}`}
       inputs={[]}
-      formikConfig={formikConfig}
+      formikConfig={{
+        initialValues: {},
+        validationSchema: Yup.object({}),
+        onSubmit: () => navigate('/login'),
+      }}
       buttonText='Back to login'
       showBackButton={false}
       footer={
         <>
           <AuthFormFooter
             text="Didn't receive an email?"
-            routeText='Resend'
+            routeText={sending ? 'Requesting…' : 'Resend'}
             onClick={handleResendVerification}
           />
-          {resendSuccess && (
-            <div className='mt-3 w-max rounded-md bg-green-500 px-4 py-2 text-xs font-medium text-white shadow-xs'>
-              Verification email resent successfully.
-            </div>
+          {resendResult && <ResendVerificationNotice result={resendResult} />}
+          {resendError && (
+            <p role='alert' className='mt-3 text-sm text-destructive'>
+              We couldn’t request another email. Please try again or contact
+              support.
+            </p>
           )}
         </>
       }

@@ -1,10 +1,10 @@
-import { createAsyncThunk } from '@reduxjs/toolkit'
+import { createAction, createAsyncThunk } from '@reduxjs/toolkit'
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit'
 import {
   getFileViewerCapabilitiesAPI,
   reprocessFileAPI,
   uploadFileAPI,
-  deleteFileAPI,
-  deleteMultipleFilesAPI,
+  trashFilesAPI,
   getFilesAPI,
   checkJobStatusesAPI,
   getFoldersAPI,
@@ -21,9 +21,23 @@ import {
   togglePublicShareAPI,
   startFileOcrRunAPI,
   getVisionModelsAPI,
+  getEmbeddingModelsAPI,
   updateVisionModelAPI,
+  bulkTagFilesAPI,
+  bulkUntagFilesAPI,
+  searchFileContentsAPI,
+  getDeletedFilesAPI,
+  restoreFilesAPI,
+  purgeFilesAPI,
 } from '../../api/files'
-import { MyFile, FileReprocessingRequest } from '../types/files'
+import {
+  BulkTagRequest,
+  DeletedFile,
+  MyFile,
+  FileState,
+  FileReprocessingRequest,
+  EmbeddingSelection,
+} from '../types/files'
 import { DocumentProcessingMode } from '@/utils/constants/file'
 
 const BATCH_SIZE = 5
@@ -57,6 +71,17 @@ export const fetchVisionModels = createAsyncThunk(
   }
 )
 
+export const fetchEmbeddingModels = createAsyncThunk(
+  'files/fetchEmbeddingModels',
+  async (_, thunkAPI) => {
+    try {
+      return await getEmbeddingModelsAPI()
+    } catch (error) {
+      return thunkAPI.rejectWithValue((error as Error).message)
+    }
+  }
+)
+
 export const updateVisionModel = createAsyncThunk(
   'files/updateVisionModel',
   async (modelIdentifier: string, thunkAPI) => {
@@ -72,13 +97,185 @@ export const getFiles = createAsyncThunk(
   'files/getFiles',
   async (_, thunkAPI) => {
     try {
-      const response = await getFilesAPI()
-      return response
+      for (let attempt = 0; attempt <= 10; attempt++) {
+        if (thunkAPI.signal.aborted)
+          return thunkAPI.rejectWithValue('Loading was cancelled.')
+        const before = (thunkAPI.getState() as FileRefreshState).files
+        if (Object.keys(before.folderMutationRequests).length) {
+          if (attempt === 10) break
+          await new Promise((resolve) => setTimeout(resolve, 100))
+          continue
+        }
+        const version = before.fileMutationVersion
+        const response = await getFilesAPI()
+        if (!response || !Array.isArray(response.results))
+          throw new Error('Invalid file list response.')
+        const after = (thunkAPI.getState() as FileRefreshState).files
+        if (
+          version === after.fileMutationVersion &&
+          !Object.keys(after.folderMutationRequests).length
+        )
+          return {
+            ...response,
+            observedMutationVersion: version,
+          } as typeof response & { observedMutationVersion?: number }
+      }
+      return thunkAPI.rejectWithValue(
+        'Files changed while loading. Please retry.'
+      )
     } catch (error) {
       return thunkAPI.rejectWithValue((error as Error).message)
     }
   }
 )
+
+type FilesRefreshOutcome = {
+  status: 'applied' | 'failed' | 'not_applied'
+  requestId: string
+}
+type FileRefreshState = { files: FileState }
+type FileRefreshDispatch = ThunkDispatch<
+  FileRefreshState,
+  unknown,
+  UnknownAction
+>
+
+// A consistent read can time out behind a slow change. Once that change
+// settles, retry only lists whose last read failed and that are not in flight.
+const recoverFailedReadsAfterChange = (
+  dispatch: ThunkDispatch<unknown, unknown, UnknownAction>,
+  getState: () => unknown
+) => {
+  setTimeout(() => {
+    const files = (getState() as FileRefreshState).files
+    if (files.filesRefreshFailed && !files.getFilesRequestId)
+      void dispatch(getFiles())
+    if (files.foldersRefreshFailed && !files.getFoldersRequestId)
+      void dispatch(getFolders())
+  }, 0)
+}
+
+// A failed response can follow a partial or committed mutation. Refresh only
+// after the rejection has reached reducers; these reads never retry mutations.
+const reconcileAfterUncertainChange = (
+  dispatch: ThunkDispatch<unknown, unknown, UnknownAction>
+) => {
+  setTimeout(() => {
+    void dispatch(getFiles())
+    void dispatch(getFolders())
+  }, 0)
+}
+
+/** Applied at observation time, not a guarantee of server freshness. */
+export const isFilesRefreshCurrent =
+  (outcome: FilesRefreshOutcome) =>
+  (
+    _dispatch: FileRefreshDispatch,
+    getState: () => FileRefreshState
+  ): boolean => {
+    const files = getState().files
+    return (
+      outcome.status === 'applied' &&
+      files.getFilesRequestId === null &&
+      files.getFilesLatestStartedRequestId === outcome.requestId &&
+      files.getFilesAppliedRequestId === outcome.requestId &&
+      files.getFilesAppliedAtMutationVersion === files.fileMutationVersion
+    )
+  }
+
+export const refreshFilesWithOutcome =
+  () =>
+  async (
+    dispatch: FileRefreshDispatch,
+    getState: () => FileRefreshState
+  ): Promise<FilesRefreshOutcome> => {
+    const result = await dispatch(getFiles())
+    if (!getFiles.fulfilled.match(result))
+      return { status: 'failed', requestId: result.meta.requestId }
+    const outcome: FilesRefreshOutcome = {
+      status: 'applied',
+      requestId: result.meta.requestId,
+    }
+    return isFilesRefreshCurrent(outcome)(dispatch, getState)
+      ? outcome
+      : { ...outcome, status: 'not_applied' }
+  }
+
+export const getDeletedFiles = createAsyncThunk<
+  DeletedFile[],
+  void,
+  { rejectValue: string }
+>('files/getDeletedFiles', async (_, thunkAPI) => {
+  try {
+    return await getDeletedFilesAPI()
+  } catch (error) {
+    return thunkAPI.rejectWithValue((error as Error).message)
+  }
+})
+
+export const confirmedRestoreBeforeRefresh = createAction(
+  'files/confirmedRestoreBeforeRefresh'
+)
+
+export const restoreDeletedFiles = createAsyncThunk<
+  number[],
+  number[],
+  { rejectValue: string }
+>('files/restoreDeletedFiles', async (fileIds, thunkAPI) => {
+  try {
+    const result = await restoreFilesAPI(fileIds)
+    if (
+      !result ||
+      !Number.isInteger(result.restored) ||
+      result.restored !== new Set(fileIds).size
+    ) {
+      reconcileAfterUncertainChange(thunkAPI.dispatch)
+      return thunkAPI.rejectWithValue(
+        'The restore could not be fully confirmed.'
+      )
+    }
+    // Invalidate earlier folder reads before starting this restore's refresh.
+    thunkAPI.dispatch(confirmedRestoreBeforeRefresh())
+    // Restored files rejoin their folders and tags.
+    thunkAPI.dispatch(getFiles())
+    thunkAPI.dispatch(getFolders())
+    recoverFailedReadsAfterChange(thunkAPI.dispatch, thunkAPI.getState)
+    return fileIds
+  } catch (error) {
+    reconcileAfterUncertainChange(thunkAPI.dispatch)
+    return thunkAPI.rejectWithValue((error as Error).message)
+  }
+})
+
+export const purgeDeletedFiles = createAsyncThunk<
+  number[],
+  number[],
+  { rejectValue: string }
+>('files/purgeDeletedFiles', async (fileIds, thunkAPI) => {
+  const expected = new Set(fileIds).size
+  if (expected === 0) {
+    reconcileAfterUncertainChange(thunkAPI.dispatch)
+    return thunkAPI.rejectWithValue('No files were selected for deletion.')
+  }
+  try {
+    const result = await purgeFilesAPI(fileIds)
+    if (
+      !result ||
+      !Number.isInteger(result.deleted) ||
+      result.deleted !== expected
+    ) {
+      reconcileAfterUncertainChange(thunkAPI.dispatch)
+      return thunkAPI.rejectWithValue(
+        'The deletion could not be fully confirmed.'
+      )
+    }
+    recoverFailedReadsAfterChange(thunkAPI.dispatch, thunkAPI.getState)
+    return fileIds
+  } catch (error) {
+    reconcileAfterUncertainChange(thunkAPI.dispatch)
+    return thunkAPI.rejectWithValue((error as Error).message)
+  }
+})
 
 export const updateFileTags = createAsyncThunk(
   'files/updateFileTags',
@@ -102,10 +299,12 @@ export const uploadNewFile = createAsyncThunk(
       files,
       tags,
       processingMode = DocumentProcessingMode.Advanced,
+      embedding,
     }: {
       files: File[]
       tags: number[]
       processingMode?: DocumentProcessingMode
+      embedding?: EmbeddingSelection
     },
     thunkAPI
   ) => {
@@ -119,6 +318,12 @@ export const uploadNewFile = createAsyncThunk(
       for (const batch of batches) {
         const formData = new FormData()
         formData.append('processing_mode', processingMode)
+        if (embedding && embedding.model !== 'granite') {
+          formData.append('embedding_model', embedding.model)
+          if (embedding.connectionId) {
+            formData.append('embedding_connection_id', embedding.connectionId)
+          }
+        }
         batch.forEach((file) => {
           formData.append('files', file)
           formData.append('names', file.name)
@@ -132,32 +337,35 @@ export const uploadNewFile = createAsyncThunk(
         })
       }
 
+      recoverFailedReadsAfterChange(thunkAPI.dispatch, thunkAPI.getState)
       return responses
     } catch (error) {
+      reconcileAfterUncertainChange(thunkAPI.dispatch)
       return thunkAPI.rejectWithValue((error as Error).message)
     }
   }
 )
 
-export const deleteFile = createAsyncThunk(
-  'files/archiveFile',
-  async (id: number, thunkAPI) => {
-    try {
-      await deleteFileAPI(id)
-      return id
-    } catch (error) {
-      return thunkAPI.rejectWithValue((error as Error).message)
-    }
-  }
-)
-
-export const deleteMultipleFiles = createAsyncThunk(
-  'files/deleteMultipleFiles',
+export const trashFiles = createAsyncThunk(
+  'files/trashFiles',
   async (fileIds: number[], thunkAPI) => {
     try {
-      await deleteMultipleFilesAPI(fileIds)
+      const result = await trashFilesAPI(fileIds)
+      if (
+        !result ||
+        !Number.isInteger(result.deleted) ||
+        result.deleted !== new Set(fileIds).size
+      ) {
+        reconcileAfterUncertainChange(thunkAPI.dispatch)
+        return thunkAPI.rejectWithValue(
+          'The move to Recently deleted could not be fully confirmed.'
+        )
+      }
+      thunkAPI.dispatch(getDeletedFiles())
+      recoverFailedReadsAfterChange(thunkAPI.dispatch, thunkAPI.getState)
       return fileIds
     } catch (error) {
+      reconcileAfterUncertainChange(thunkAPI.dispatch)
       return thunkAPI.rejectWithValue((error as Error).message)
     }
   }
@@ -186,21 +394,89 @@ export const getFolders = createAsyncThunk(
   'files/getFolders',
   async (_, thunkAPI) => {
     try {
-      const response = await getFoldersAPI()
-      return response
+      for (let attempt = 0; attempt <= 10; attempt++) {
+        if (thunkAPI.signal.aborted)
+          return thunkAPI.rejectWithValue('Loading was cancelled.')
+        const before = (thunkAPI.getState() as FileRefreshState).files
+        if (Object.keys(before.folderMutationRequests).length) {
+          if (attempt === 10) break
+          await new Promise((resolve) => setTimeout(resolve, 100))
+          continue
+        }
+        const version = before.folderMutationVersion
+        const response = await getFoldersAPI()
+        if (!response || !Array.isArray(response.results))
+          throw new Error('Invalid folder list response.')
+        const after = (thunkAPI.getState() as FileRefreshState).files
+        if (
+          version === after.folderMutationVersion &&
+          !Object.keys(after.folderMutationRequests).length
+        )
+          return {
+            ...response,
+            observedMutationVersion: version,
+          } as typeof response & { observedMutationVersion?: number }
+      }
+      return thunkAPI.rejectWithValue(
+        'Folders changed while loading. Please retry.'
+      )
     } catch (error) {
       return thunkAPI.rejectWithValue((error as Error).message)
     }
   }
 )
 
+type FoldersRefreshOutcome = {
+  status: 'applied' | 'failed' | 'not_applied'
+  requestId: string
+}
+
+/** Applied at observation time, not a guarantee of server freshness or completeness. */
+export const isFoldersRefreshCurrent =
+  (outcome: FoldersRefreshOutcome) =>
+  (
+    _dispatch: FileRefreshDispatch,
+    getState: () => FileRefreshState
+  ): boolean => {
+    const files = getState().files
+    return (
+      outcome.status === 'applied' &&
+      Object.keys(files.folderMutationRequests).length === 0 &&
+      files.getFoldersRequestId === null &&
+      files.getFoldersLatestStartedRequestId === outcome.requestId &&
+      files.getFoldersAppliedRequestId === outcome.requestId &&
+      files.getFoldersAppliedAtMutationVersion === files.folderMutationVersion
+    )
+  }
+
+export const refreshFoldersWithOutcome =
+  () =>
+  async (
+    dispatch: FileRefreshDispatch,
+    getState: () => FileRefreshState
+  ): Promise<FoldersRefreshOutcome> => {
+    const result = await dispatch(getFolders())
+    if (!getFolders.fulfilled.match(result)) {
+      return { status: 'failed', requestId: result.meta.requestId }
+    }
+    const outcome: FoldersRefreshOutcome = {
+      status: 'applied',
+      requestId: result.meta.requestId,
+    }
+    return isFoldersRefreshCurrent(outcome)(dispatch, getState)
+      ? outcome
+      : { ...outcome, status: 'not_applied' }
+  }
+
 export const createFolder = createAsyncThunk(
   'files/createFolder',
   async (name: string, thunkAPI) => {
     try {
       const response = await createFolderAPI(name)
+      recoverFailedReadsAfterChange(thunkAPI.dispatch, thunkAPI.getState)
       return response
     } catch (error) {
+      reconcileAfterUncertainChange(thunkAPI.dispatch)
       return thunkAPI.rejectWithValue((error as Error).message)
     }
   }
@@ -211,8 +487,10 @@ export const deleteFolder = createAsyncThunk(
   async (id: number, thunkAPI) => {
     try {
       await deleteFolderAPI(id)
+      recoverFailedReadsAfterChange(thunkAPI.dispatch, thunkAPI.getState)
       return id
     } catch (error) {
+      reconcileAfterUncertainChange(thunkAPI.dispatch)
       return thunkAPI.rejectWithValue((error as Error).message)
     }
   }
@@ -223,8 +501,10 @@ export const updateFolder = createAsyncThunk(
   async ({ id, name }: { id: number; name: string }, thunkAPI) => {
     try {
       const response = await updateFolderAPI(id, name)
+      recoverFailedReadsAfterChange(thunkAPI.dispatch, thunkAPI.getState)
       return response
     } catch (error) {
+      reconcileAfterUncertainChange(thunkAPI.dispatch)
       return thunkAPI.rejectWithValue((error as Error).message)
     }
   }
@@ -233,13 +513,19 @@ export const updateFolder = createAsyncThunk(
 export const moveFilesToFolder = createAsyncThunk(
   'files/moveFilesToFolder',
   async (
-    { fileIds, folderId }: { fileIds: number[]; folderId: number },
+    {
+      fileIds,
+      folderId,
+      sourceFolderId = null,
+    }: { fileIds: number[]; folderId: number; sourceFolderId?: number | null },
     thunkAPI
   ) => {
     try {
-      await moveFilesToFolderAPI(fileIds, folderId)
+      await moveFilesToFolderAPI(fileIds, folderId, sourceFolderId)
+      recoverFailedReadsAfterChange(thunkAPI.dispatch, thunkAPI.getState)
       return { fileIds, folderId }
     } catch (error) {
+      reconcileAfterUncertainChange(thunkAPI.dispatch)
       return thunkAPI.rejectWithValue((error as Error).message)
     }
   }
@@ -253,8 +539,10 @@ export const removeFileFromFolder = createAsyncThunk(
   ) => {
     try {
       await removeFileFromFolderAPI(fileId, folderId)
+      recoverFailedReadsAfterChange(thunkAPI.dispatch, thunkAPI.getState)
       return { fileId, folderId }
     } catch (error) {
+      reconcileAfterUncertainChange(thunkAPI.dispatch)
       return thunkAPI.rejectWithValue((error as Error).message)
     }
   }
@@ -280,8 +568,10 @@ export const uploadFolder = createAsyncThunk(
 
       const folder = await uploadFolderAPI(formData)
 
+      recoverFailedReadsAfterChange(thunkAPI.dispatch, thunkAPI.getState)
       return folder
     } catch (error) {
+      reconcileAfterUncertainChange(thunkAPI.dispatch)
       return thunkAPI.rejectWithValue((error as Error).message)
     }
   }
@@ -354,5 +644,54 @@ export const reprocessFile = createAsyncThunk(
     } catch (error) {
       return thunkAPI.rejectWithValue((error as Error).message)
     }
+  }
+)
+
+export const bulkTagFiles = createAsyncThunk(
+  'files/bulkTagFiles',
+  async (request: BulkTagRequest, thunkAPI) => {
+    try {
+      return await bulkTagFilesAPI(request)
+    } catch (error) {
+      return thunkAPI.rejectWithValue((error as Error).message)
+    }
+  }
+)
+
+export const bulkUntagFiles = createAsyncThunk(
+  'files/bulkUntagFiles',
+  async (request: BulkTagRequest, thunkAPI) => {
+    try {
+      return await bulkUntagFilesAPI(request)
+    } catch (error) {
+      return thunkAPI.rejectWithValue((error as Error).message)
+    }
+  }
+)
+
+export const searchFileContents = createAsyncThunk(
+  'files/searchFileContents',
+  async (query: string, thunkAPI) => {
+    try {
+      const { results } = await searchFileContentsAPI(query)
+      return results
+    } catch (error) {
+      return thunkAPI.rejectWithValue((error as Error).message)
+    }
+  }
+)
+
+/** Deletes the files first, so a failure leaves the folder to retry from. */
+export const deleteFolderWithFiles = createAsyncThunk(
+  'files/deleteFolderWithFiles',
+  async (
+    { folderId, fileIds }: { folderId: number; fileIds: number[] },
+    thunkAPI
+  ) => {
+    if (fileIds.length > 0) {
+      await thunkAPI.dispatch(trashFiles(fileIds)).unwrap()
+    }
+    await thunkAPI.dispatch(deleteFolder(folderId)).unwrap()
+    await thunkAPI.dispatch(getFolders())
   }
 )
