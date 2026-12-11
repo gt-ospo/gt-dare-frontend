@@ -3,8 +3,10 @@ import { useDispatch, useSelector } from 'react-redux'
 import { RootState, AppDispatch } from '../../redux/store'
 import { setError } from '../../redux/fileSlice'
 import {
-  getFiles,
-  getFolders,
+  refreshFilesWithOutcome,
+  isFilesRefreshCurrent,
+  refreshFoldersWithOutcome,
+  isFoldersRefreshCurrent,
   uploadFolder,
 } from '../../redux/asyncThunks/file'
 import { CheckCircleIcon, XMarkIcon } from '@heroicons/react/24/solid'
@@ -21,7 +23,12 @@ import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { isAllowedFileType } from '@/utils/files'
+import { toast } from '@/utils/toast'
 import { MAX_FILE_SIZE, MAX_FILE_SIZE_MB } from '@/utils/constants/file'
+import {
+  captureDroppedFolders,
+  readDroppedFolders,
+} from '@/utils/droppedFolders'
 
 interface FolderUploadModalProps {
   isOpen: boolean
@@ -35,8 +42,29 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
   const [selectedFiles, setSelectedFiles] = useState<File[]>([])
   const [fileErrors, setFileErrors] = useState<string[]>([])
   const [folderName, setFolderName] = useState<string>('')
+  const [readingFolder, setReadingFolder] = useState(false)
+  const [error, setDialogError] = useState('')
   const folderInputRef = useRef<HTMLInputElement>(null)
+  const selectionGeneration = useRef(0)
+  const isOpenRef = useRef(isOpen)
+  isOpenRef.current = isOpen
   const dispatch = useDispatch<AppDispatch>()
+  const selectedNames = selectedFiles.map((file) => file.name.toLowerCase())
+  const hasDuplicateNames = new Set(selectedNames).size !== selectedNames.length
+
+  useEffect(
+    () => () => {
+      selectionGeneration.current += 1
+    },
+    [isOpen]
+  )
+
+  useEffect(() => {
+    if (!isOpen) {
+      setReadingFolder(false)
+      setDialogError('')
+    }
+  }, [isOpen])
 
   useEffect(() => {
     const setupFolderInput = () => {
@@ -89,35 +117,70 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
     }
   }
 
-  const { loading, error } = useSelector((state: RootState) => state.files)
+  const { loading } = useSelector((state: RootState) => state.files)
+
+  const showError = (message: string) => {
+    setDialogError(message)
+    dispatch(setError(message))
+  }
 
   const handleUploadClick = async () => {
     if (selectedFiles.length > 0 && folderName.trim()) {
-      await dispatch(
-        uploadFolder({
-          files: selectedFiles,
-          folderName: folderName.trim(),
-        })
-      ).unwrap()
-      await dispatch(getFiles())
-      await dispatch(getFolders())
-      setSelectedFiles([])
-      setFileErrors([])
-      setFolderName('')
-      dispatch(setError(''))
-      onClose()
+      const generation = selectionGeneration.current
+      try {
+        setDialogError('')
+        await dispatch(
+          uploadFolder({
+            files: selectedFiles,
+            folderName: folderName.trim(),
+          })
+        ).unwrap()
+        const filesRefresh = await dispatch(refreshFilesWithOutcome())
+        const foldersRefresh = await dispatch(refreshFoldersWithOutcome())
+        if (generation !== selectionGeneration.current || !isOpenRef.current)
+          return
+        setSelectedFiles([])
+        setFileErrors([])
+        setFolderName('')
+        setDialogError('')
+        dispatch(setError(''))
+        onClose()
+        if (
+          !dispatch(isFilesRefreshCurrent(filesRefresh)) ||
+          !dispatch(isFoldersRefreshCurrent(foldersRefresh))
+        ) {
+          toast.info(
+            'Folder uploaded, but the Sources list may not be up to date. Refresh this page to check.',
+            12000
+          )
+        } else {
+          toast.info(
+            'Folder uploaded. If the Sources view looks out of date, refresh this page.',
+            12000
+          )
+        }
+      } catch (reason) {
+        if (generation !== selectionGeneration.current || !isOpenRef.current)
+          return
+        setDialogError(
+          typeof reason === 'string' && reason
+            ? reason
+            : 'Failed to upload folder'
+        )
+      }
     } else {
       if (!folderName.trim()) {
-        dispatch(setError('Folder name is required'))
+        showError('Folder name is required')
       } else {
-        dispatch(setError('No valid files selected'))
+        showError('No valid files selected')
       }
     }
   }
 
-  const handleFileSelection = (files: FileList | null) => {
+  const handleFileSelection = (files: FileList | File[] | null) => {
     if (files && files.length > 0) {
       if (error) {
+        setDialogError('')
         dispatch(setError(''))
       }
 
@@ -153,6 +216,8 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
   }
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    selectionGeneration.current += 1
+    setReadingFolder(false)
     const files = event.target.files
 
     if (files && files.length > 0) {
@@ -174,25 +239,42 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
     handleFileSelection(files)
   }
 
-  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+  const handleDrop = async (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault()
-    const files = event.dataTransfer.files
-
-    if (files && files.length > 0) {
-      const firstFile = files[0]
-
-      if (firstFile.webkitRelativePath) {
-        const folderPath = firstFile.webkitRelativePath.split('/')[0]
-        setFolderName(folderPath)
+    const generation = ++selectionGeneration.current
+    setReadingFolder(true)
+    try {
+      const captured = captureDroppedFolders(event.dataTransfer)
+      const {
+        files,
+        folderName: droppedName,
+        fromDirectory,
+      } = await readDroppedFolders(captured)
+      if (generation !== selectionGeneration.current || !isOpenRef.current)
+        return
+      const relativePath = files[0]?.webkitRelativePath || files[0]?.name || ''
+      const inferredName =
+        droppedName ||
+        (relativePath.includes('/') ? relativePath.split('/')[0] : '')
+      if (fromDirectory && !droppedName) setFolderName('')
+      else if (inferredName) setFolderName(inferredName)
+      if (!files.length) {
+        setSelectedFiles([])
+        setFileErrors([])
+        showError('No files were found. Try browsing for the folder.')
       } else {
-        const fileName = firstFile.name
-        if (fileName.includes('/')) {
-          const folderFromName = fileName.split('/')[0]
-          setFolderName(folderFromName)
-        }
+        handleFileSelection(files)
       }
+    } catch {
+      if (generation !== selectionGeneration.current || !isOpenRef.current)
+        return
+      setSelectedFiles([])
+      setFileErrors([])
+      showError('Could not read the folder. Try browsing for it.')
+    } finally {
+      if (generation === selectionGeneration.current && isOpenRef.current)
+        setReadingFolder(false)
     }
-    handleFileSelection(files)
   }
 
   const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
@@ -200,9 +282,12 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
   }
 
   const handleClose = () => {
+    selectionGeneration.current += 1
+    setReadingFolder(false)
     setSelectedFiles([])
     setFileErrors([])
     setFolderName('')
+    setDialogError('')
     dispatch(setError(''))
     onClose()
   }
@@ -248,7 +333,11 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
             onDrop={handleDrop}
             onDragOver={handleDragOver}
           >
-            {selectedFiles.length > 0 && !error ? (
+            {readingFolder ? (
+              <div role='status' className='text-sm text-muted-foreground'>
+                Reading folder...
+              </div>
+            ) : selectedFiles.length > 0 && !error ? (
               <div className='flex flex-col items-center justify-center space-y-2'>
                 <CheckCircleIcon className='h-6 w-6 text-green-600' />
                 <span className='text-sm font-medium text-green-700'>
@@ -269,15 +358,24 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
               </div>
             ) : (
               <div className='font-medium text-muted-foreground'>
-                <div>
-                  Drop your folder here or{' '}
-                  <span className='text-blue-600'>browse</span>
-                </div>
+                <div>Drop your folder here</div>
                 <div className='mt-1 text-xs text-muted-foreground'>
                   Select a folder to upload all its files at once
                 </div>
               </div>
             )}
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              className='mt-3'
+              onClick={(event) => {
+                event.stopPropagation()
+                folderInputRef.current?.click()
+              }}
+            >
+              Browse folders
+            </Button>
             <input
               ref={setFolderInputRef}
               type='file'
@@ -288,9 +386,13 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
             <span className='mt-2 block text-xs text-muted-foreground'>
               Maximum size per file: {MAX_FILE_SIZE_MB} MB
             </span>
+            <span className='mt-1 block text-xs text-muted-foreground'>
+              Files from subfolders are placed together; subfolders are not
+              preserved.
+            </span>
           </div>
           {fileErrors.length > 0 && (
-            <div className='text-center text-sm text-red-500'>
+            <div role='alert' className='text-center text-sm text-red-500'>
               <p>Some files were discarded due to errors:</p>
               <ul className='max-h-24 w-full list-inside list-disc overflow-auto'>
                 {fileErrors.map((err, index) => (
@@ -299,8 +401,19 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
               </ul>
             </div>
           )}
+          {hasDuplicateNames && (
+            <div
+              role='status'
+              className='text-center text-sm text-muted-foreground'
+            >
+              Some files share a name and may be hard to tell apart after
+              upload. Consider renaming them first.
+            </div>
+          )}
           {error && (
-            <div className='text-center text-sm text-red-500'>{error}</div>
+            <div role='alert' className='text-center text-sm text-red-500'>
+              {error}
+            </div>
           )}
         </div>
 
@@ -311,7 +424,10 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
           <Button
             onClick={handleUploadClick}
             disabled={
-              selectedFiles.length === 0 || !folderName.trim() || loading
+              selectedFiles.length === 0 ||
+              !folderName.trim() ||
+              loading ||
+              readingFolder
             }
           >
             {loading ? 'Uploading...' : 'Upload Folder'}

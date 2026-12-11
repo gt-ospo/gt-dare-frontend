@@ -24,11 +24,13 @@ interface AuthCardProps<T extends FormikValues> {
   showBackButton?: boolean
   showForgotPassword?: boolean
   showprivacyPolicy?: boolean
+  showGlobalError?: boolean
   footer?: React.ReactNode
   children?: React.ReactNode
   roleSelect?: React.ReactNode
   embedded?: boolean
   onResendVerification?: (values: T) => void
+  onFieldChange?: (fieldName: string) => void
 }
 
 const AuthCard = <T extends FormikValues>({
@@ -41,11 +43,13 @@ const AuthCard = <T extends FormikValues>({
   showBackButton = false,
   showForgotPassword = false,
   showprivacyPolicy = false,
+  showGlobalError = true,
   footer,
   children,
   roleSelect,
   embedded = false,
   onResendVerification,
+  onFieldChange,
 }: AuthCardProps<T>) => {
   const Heading = embedded ? 'h2' : 'h1'
   const error = useSelector((state: RootState) => state.user.error)
@@ -108,7 +112,10 @@ const AuthCard = <T extends FormikValues>({
                   label={input.label}
                   type={input.type}
                   value={values[input.name] || ''}
-                  onChange={handleChange}
+                  onChange={(event) => {
+                    onFieldChange?.(input.name)
+                    handleChange(event)
+                  }}
                   onBlur={handleBlur}
                   error={
                     errors[input.name] && touched[input.name]
@@ -141,7 +148,7 @@ const AuthCard = <T extends FormikValues>({
                 </Button>
               )}
 
-              {error && (
+              {showGlobalError && error && (
                 <div className='mt-3'>
                   <p className='text-center text-xs font-medium text-destructive'>
                     {error}

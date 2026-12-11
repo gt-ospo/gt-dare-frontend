@@ -17,21 +17,33 @@ import CoversationScreen from '../pages/Conversation/index.tsx'
 import UserView from '../components/Layout/UserView'
 import EmailConfirmationScreen from '../pages/EmailConfirmation'
 import RouteListener from './RouteListener'
-import Prompt from '../pages/Prompts'
 import ProtectedRoute from './ProtectedRoute'
 import Help from '../pages/Help'
-import Settings from '../pages/Settings/index.tsx'
+import AccountSection from '@/pages/Settings/AccountSection'
+import ChatSection from '@/pages/Settings/ChatSection'
+import BackgroundModelsSection from '@/pages/Settings/BackgroundModelsSection'
+import AppearanceSettings from '@/components/Settings/AppearanceSettings'
+import DataAccountSettings from '@/components/Settings/DataAccountSettings'
 import ResetPasswordScreen from '../pages/ResetPassword'
 import ForgotPasswordSuccess from '../components/Success.tsx'
 import VerifyEmailScreen from '@/components/Auth/VerifyEmail.tsx'
 import Workflows from '@/pages/Workflows/index.tsx'
 import WorkflowEditPage from '@/pages/Workflows/WorkflowEditPage.tsx'
-import ProfileScreen from '@/pages/ProfileScreen/index.tsx'
 import BillingScreen from '@/pages/Billing/index.tsx'
 import GroupWalletManager from '@/pages/GroupWalletManager/index.tsx'
 import OnboardingScreen from '@/pages/Onboarding/index.tsx'
 import WorkflowCreatePage from '@/pages/Workflows/WorkflowCreatePage.tsx'
-import Agents from '@/pages/Agents/index.tsx'
+import Templates from '@/pages/Templates'
+import SettingsLayout from '@/pages/Settings/SettingsLayout'
+import LegacyIntegrationsRedirect from './LegacyIntegrationsRedirect'
+import LegacyRouteRedirect from './LegacyRouteRedirect'
+import {
+  AGENT_TEMPLATES_PATH,
+  MEMORY_PATH,
+  PROMPT_TEMPLATES_PATH,
+  SETTINGS_PATH,
+  TEMPLATES_PATH,
+} from './paths'
 import ModelCards from '@/pages/ModelCards'
 import MCPLayout from '@/pages/MCP/MCPLayout.tsx'
 import MCPServerList from '@/pages/MCP/MCPServerList.tsx'
@@ -40,6 +52,9 @@ import MCPToolExecute from '@/pages/MCP/MCPToolExecute.tsx'
 import MCPExecutionHistory from '@/pages/MCP/MCPExecutionHistory.tsx'
 import MCPConnectionResult from '@/pages/MCP/MCPConnectionResult.tsx'
 import MemoryScreen from '@/pages/Memory'
+import ProjectsPage from '@/pages/Projects'
+import ProjectDetail from '@/pages/Projects/ProjectDetail'
+import LandingPage from '../pages/Landing/LandingPage'
 import AboutPage from '../pages/About/AboutPage'
 import ResearchProjects from '../pages/Research/ResearchProjects'
 import ResearchWorkspace from '../pages/Research/ResearchWorkspace'
@@ -115,6 +130,9 @@ const AppRoutes = () => {
             }
           />
 
+          {/* Keep GT's root entry behavior while retaining DARE's public platform overview. */}
+          <Route path='/platform' element={<LandingPage />} />
+
           {/* Public unified about page (mission + repositories + team) */}
           <Route path='/about' element={<AboutPage />} />
 
@@ -175,15 +193,51 @@ const AppRoutes = () => {
           >
             <Route path='/conversation' element={<CoversationScreen />} />
             <Route path='/conversation/:id' element={<CoversationScreen />} />
+            <Route path='/projects' element={<ProjectsPage />} />
+            <Route path='/projects/:projectId' element={<ProjectDetail />} />
             <Route path='/dashboard' element={<Dashboard />} />
             <Route path='/files' element={<Files />} />
-            <Route path='/prompts' element={<Prompt />} />
-            <Route path='/agents' element={<Agents />} />
+            <Route
+              path={TEMPLATES_PATH}
+              element={<Navigate to={PROMPT_TEMPLATES_PATH} replace />}
+            />
+            <Route path={`${TEMPLATES_PATH}/:tab`} element={<Templates />} />
+            <Route
+              path='/prompts'
+              element={<LegacyRouteRedirect to={PROMPT_TEMPLATES_PATH} />}
+            />
+            <Route
+              path='/agents'
+              element={<LegacyRouteRedirect to={AGENT_TEMPLATES_PATH} />}
+            />
             {canAccessResearch && (
               <Route path='/research' element={<ResearchProjects />} />
             )}
             <Route path='/workflows' element={<Workflows />} />
-            <Route path='/settings' element={<Settings />} />
+            <Route path={SETTINGS_PATH} element={<SettingsLayout />}>
+              <Route index element={<AccountSection />} />
+              <Route path='appearance' element={<AppearanceSettings />} />
+              <Route path='chat' element={<ChatSection />} />
+              <Route
+                path='background-models'
+                element={<BackgroundModelsSection />}
+              />
+              <Route path='data' element={<DataAccountSettings />} />
+              {enableMemory && (
+                <Route path='memory' element={<MemoryScreen />} />
+              )}
+              {enableMcp && (
+                <Route path='integrations' element={<MCPLayout />}>
+                  <Route index element={<MCPServerList />} />
+                  <Route path=':serverSlug' element={<MCPServerDetail />} />
+                  <Route
+                    path=':serverSlug/tools/:toolName'
+                    element={<MCPToolExecute />}
+                  />
+                  <Route path='history' element={<MCPExecutionHistory />} />
+                </Route>
+              )}
+            </Route>
             <Route path='/help' element={<Help />} />
             <Route path='/help/user-guide' element={<UserGuide />} />
             <Route path='/help/training' element={<Training inWorkspace />} />
@@ -192,21 +246,15 @@ const AppRoutes = () => {
                 the flag is false while still loading right after the redirect,
                 which would drop the user on the 404 catch-all. */}
             <Route path='/mcp/callback' element={<MCPConnectionResult />} />
-            {enableMcp && (
-              <Route path='/mcp' element={<MCPLayout />}>
-                <Route index element={<MCPServerList />} />
-                <Route path=':serverSlug' element={<MCPServerDetail />} />
-                <Route
-                  path=':serverSlug/tools/:toolName'
-                  element={<MCPToolExecute />}
-                />
-                <Route path='history' element={<MCPExecutionHistory />} />
-              </Route>
-            )}
-            <Route path='/profile' element={<ProfileScreen />} />
-            {enableMemory && (
-              <Route path='/memory' element={<MemoryScreen />} />
-            )}
+            <Route path='/mcp/*' element={<LegacyIntegrationsRedirect />} />
+            <Route
+              path='/profile'
+              element={<LegacyRouteRedirect to={SETTINGS_PATH} />}
+            />
+            <Route
+              path='/memory'
+              element={<LegacyRouteRedirect to={MEMORY_PATH} />}
+            />
             <Route path='/billing/' element={<BillingScreen />} />
             <Route path='/group-wallet' element={<GroupWalletManager />} />
           </Route>

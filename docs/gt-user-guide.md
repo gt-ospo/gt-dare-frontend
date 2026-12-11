@@ -121,7 +121,7 @@ Next: [Add document context](/help/user-guide/sources-and-documents) or [select 
 4. Review any model, page-limit or cost choices, then choose **Upload files**.
 5. Wait for processing to finish. Check the document's status and any error before using it in a conversation.
 
-Wait for **Processed** in the file's **Status** column before selecting it in a conversation. **Failed** includes error details. **Needs OCR** means scanned pages need text recognition; inspect the file's actions for **Review transcription** or **Continue transcription** when offered. Review the model, page count and estimate before starting that work. Advanced processing, transcription and retries can consume credit.
+Wait for **Processed** in the file's **Status** column before selecting it in a conversation. **Failed** means processing did not finish. Check the displayed guidance or contact support. **Needs OCR** means scanned pages need text recognition; inspect the file's actions for **Review transcription** or **Continue transcription** when offered. Review the model, page count and estimate before starting that work. Advanced processing, transcription and retries can consume credit.
 
 ### Organize and inspect your files
 
@@ -129,6 +129,13 @@ Wait for **Processed** in the file's **Status** column before selecting it in a 
 2. Choose an existing tag. To make one, enter its name in **New Tag**, choose **Create Tag**, then select it from **Add Tags**.
 3. Choose **Save** and check that the label appears in the file's **Tags** column. Creating a tag alone does not attach it to the file.
 4. Use **View** in the file's actions to inspect the stored content, especially after processing a table or scanned page.
+
+
+To organize files into folders in **Sources**, select the files and choose **Add to folder**. Choose a destination, then select **Add files**. The files stay in any folders they already belong to.
+
+To move files out of one folder, open that folder, select the files, and choose **Move from this folder**. Choose a different destination, then select **Move files**. The files leave the folder you opened and remain in any other folders they belong to.
+
+If GT-DARE cannot confirm the result, refresh and check the folders before trying again.
 
 You can also assign tags in the upload form. Tags organize files; they do not grant another user access to them. In a conversation, the **Tags**, **Folders** and **Libraries** tabs let you select a collection instead of individual files, where those collections are available.
 
@@ -312,7 +319,7 @@ The **DARE Wallet** records allocated usage credit. Its displayed dollar balance
 3. After one small conversation, find its usage entry. Review the model, input/output tokens and recorded amount.
 4. For an individual response, check the cost beneath it in the conversation or open its information panel.
 
-Balances show two decimal places. Small charges still reduce your credit even when the rounded balance looks unchanged. The cost beneath a response is also rounded; use Cost Tracking for the recorded amount and tokens. A completed response refreshes the wallet and usage totals.
+Balances show two decimal places. Small charges can reduce your credit even when the displayed balance looks unchanged. When a response cost is shown, it uses four decimal places; smaller positive costs appear as less than $0.0001. Check Cost Tracking for usage and tokens; displayed amounts are rounded. If an expected entry does not appear, contact GT-OSPO.
 
 ### Connect your SPIN account
 
@@ -322,12 +329,12 @@ SPIN provides its own monthly token allowance for each user. To use its chat mod
 
    ![SPIN home page with Your Keys in the top navigation.](/manual-assets/spin-home.jpg)
 
-2. In GT-DARE, open [**Cost Tracking**](/billing/) and choose **Add LiteLLM Key**.
+2. In GT-DARE, open [**Cost Tracking**](/billing/) and choose **LiteLLM Key** near the top. If you do not see it, contact GT-OSPO for help.
 3. Choose **Use SPIN settings** to fill in the label and base URL. You can also enter `SPIN` as the label and `https://spin.pace.gatech.edu:4000/v1` as the base URL yourself. Enter your SPIN key, then choose **Next** to test the connection.
-4. Leave **Use the DARE default** selected for the background model and choose **Save**. Select **SPIN** in the wallet list.
-5. Open [**Conversations**](/conversation/), start a new chat and choose `gemma-4-26B` or `gemma-4-26B-long` from **Select Model**.
+4. Choose **Use the DARE default** for the background model and choose **Save**. Select **SPIN** in the wallet list.
+5. Open [**Conversations**](/conversation/), start a new chat and choose an available SPIN chat model from **Select Model**, such as `gemma-4-26B` or `gemma-4-26B-long` if listed.
 
-New uploads use IBM Granite for document search. Your SPIN chat model is a separate choice.
+New documents processed for search in GT-DARE use IBM Granite. Your SPIN chat model is a separate choice.
 
 If you uploaded a SPIN-indexed document before this change, you can continue searching it with the original personal SPIN connection and token allowance. Other people cannot use your key to search it through a shared conversation or workflow. Reprocessing keeps the document's existing model and connection; choose Basic for a SPIN document. Advanced reprocessing and continuing scanned-page processing after an index is created are not available for these documents.
 
@@ -362,7 +369,14 @@ Personal provider keys and external-wallet options have separate billing behavio
 
 ### Change preferences
 
-Open [**Settings**](/settings). **Appearance** controls the theme, and **Avatar** controls your profile image. Under **Conversation Preferences**, choose **Message Font Size** and check the preview. That changes how messages are displayed; model, token and history settings remain in the conversation's **Configuration** panel.
+Open [**Settings**](/settings) and choose the section you need:
+
+- [**Account**](/settings) contains **Avatar** and your password settings.
+- [**Appearance**](/settings/appearance) controls **Color Mode** and **Theme**.
+- [**Chat**](/settings/chat) contains **Conversation Preferences**. Choose **Message Font Size** and check the preview.
+- [**Background models**](/settings/background-models) shows the models used for tasks such as chat titles, summaries and preparing document searches. Available choices depend on your wallet and permissions. This does not change the document embedding model.
+
+The font size changes how messages are displayed; model, token and history settings remain in the conversation's **Configuration** panel.
 
 Use **Set as Default Prompt** when saving a prompt in **Prompts** if you want it assigned to new conversations. It is separate from the font-size preference.
 
@@ -370,7 +384,7 @@ The [conversation context panel](/help/user-guide/conversations-and-models) can 
 
 ### Export, restore or delete data
 
-In **Settings**, open **Your data and account**:
+In [**Settings → Data**](/settings/data), find **Your data and account**:
 
 - **Export everything** downloads an archive of conversations, prompts, workflows, memories and profile data. It **does not include uploaded files, their embeddings or run history**. Keep your original source files separately.
 - **Export memories only** downloads the memory data rather than the full account archive.

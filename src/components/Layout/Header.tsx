@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, useNavigate } from 'react-router-dom'
 import { AppDispatch, RootState } from '../../redux/store'
@@ -9,6 +9,8 @@ import NotificationPopover from './NotificationPopover'
 import { Avatar } from './Avatar'
 import { WalletPopover } from '@/components/wallet/WalletPopover'
 import CoBrandLockup from '@/components/Auth/CoBrandLockup'
+import { ReleaseHistoryDialog } from '@/components/ReleaseNotes/ReleaseHistoryDialog'
+import { fetchReleaseNoteHistory } from '@/redux/asyncThunks/releaseNotes'
 
 import {
   DropdownMenu,
@@ -22,6 +24,12 @@ const Header: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>()
   const navigate = useNavigate()
   const user = useSelector((state: RootState) => state.user.user)
+  const [releaseHistoryOpen, setReleaseHistoryOpen] = useState(false)
+
+  const openReleaseHistory = () => {
+    setReleaseHistoryOpen(true)
+    dispatch(fetchReleaseNoteHistory(1))
+  }
 
   // Wallet state is fetched once by <WalletPopover /> on mount.
 
@@ -83,16 +91,22 @@ const Header: React.FC = () => {
             className='w-[200px] border border-border bg-popover p-1'
           >
             <DropdownMenuItem
-              onClick={() => navigate('/profile')}
+              onClick={() => navigate('/settings')}
               className='cursor-pointer py-3 hover:bg-accent hover:text-accent-foreground'
             >
-              Profile
+              Settings
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => navigate('/billing')}
               className='cursor-pointer py-3 hover:bg-accent hover:text-accent-foreground'
             >
               Cost Tracking
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={openReleaseHistory}
+              className='cursor-pointer py-3 hover:bg-accent hover:text-accent-foreground'
+            >
+              What&apos;s new
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={handleLogout}
@@ -103,6 +117,11 @@ const Header: React.FC = () => {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      <ReleaseHistoryDialog
+        open={releaseHistoryOpen}
+        onOpenChange={setReleaseHistoryOpen}
+      />
     </header>
   )
 }

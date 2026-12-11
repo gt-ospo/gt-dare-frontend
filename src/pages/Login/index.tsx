@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import AuthCard from '../../components/Auth/AuthCard'
 import AuthFormFooter from '../../components/Auth/AuthFormFooter'
+import ResendVerificationNotice from '../../components/Auth/ResendVerificationNotice'
 import {
   LoginFormValues,
   loginInitialValues,
@@ -18,12 +19,22 @@ import { resetError } from '../../redux/userSlice'
 import { useAppSelector } from '../../redux/hooks'
 import { toast } from '@/hooks/use-toast'
 import GTLoginLayout from '@/components/Auth/GTLoginLayout'
+import { EmailVerificationSentResponse } from '@/redux/types/auth'
 
 const LoginScreen: React.FC = () => {
   const navigate = useNavigate()
   const dispatch = useDispatch<AppDispatch>()
   const { user } = useAppSelector((state) => state.user)
-  const [resendSuccess, setResendSuccess] = useState(false)
+  const [resendResult, setResendResult] =
+    useState<EmailVerificationSentResponse | null>(null)
+  const resendAttempt = useRef(0)
+
+  useEffect(
+    () => () => {
+      resendAttempt.current += 1
+    },
+    []
+  )
 
   useEffect(() => {
     dispatch(resetError())
@@ -74,6 +85,8 @@ const LoginScreen: React.FC = () => {
   }, [user, navigate])
 
   const handleSubmit = async (values: LoginFormValues) => {
+    resendAttempt.current += 1
+    setResendResult(null)
     try {
       await dispatch(userLogin(values)).unwrap()
       await dispatch(getUserData()).unwrap()
@@ -82,13 +95,25 @@ const LoginScreen: React.FC = () => {
     }
   }
 
+  const handleFieldChange = (fieldName: string) => {
+    if (fieldName === 'email') {
+      resendAttempt.current += 1
+      setResendResult(null)
+    }
+  }
+
   const handleResendVerification = async (values: LoginFormValues) => {
+    const attempt = ++resendAttempt.current
+    setResendResult(null)
     try {
       const resultAction = await dispatch(resendVerification(values))
-      if (resendVerification.rejected.match(resultAction)) {
+      if (
+        attempt !== resendAttempt.current ||
+        resendVerification.rejected.match(resultAction)
+      ) {
         return
       }
-      setResendSuccess(true)
+      setResendResult(resultAction.payload)
     } catch (error) {
       console.error('Failed to resend verification email:', error)
     }
@@ -114,6 +139,7 @@ const LoginScreen: React.FC = () => {
         formikConfig={formikConfig}
         buttonText='Sign In'
         showForgotPassword
+        onFieldChange={handleFieldChange}
         onResendVerification={handleResendVerification}
         footer={
           <>
@@ -123,11 +149,7 @@ const LoginScreen: React.FC = () => {
               routeText='Sign up'
             />
 
-            {resendSuccess && (
-              <div className='mt-3 max-w-full rounded-md bg-accent px-4 py-2 text-xs font-medium text-accent-foreground shadow-xs'>
-                Verification email resent successfully. Please check your inbox.
-              </div>
-            )}
+            {resendResult && <ResendVerificationNotice result={resendResult} />}
           </>
         }
       />

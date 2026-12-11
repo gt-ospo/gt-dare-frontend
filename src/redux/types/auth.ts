@@ -12,6 +12,11 @@ export interface ErrorResponse {
   message: string
 }
 
+export interface EmailVerificationSentResponse {
+  detail: string
+  emailDeliveryConfigured?: boolean
+}
+
 export interface VerifyEmailResponse {
   detail: string
   access?: string
@@ -39,4 +44,5 @@ export interface UploadProfilePictureResponse {
 export interface RegistrationResponse {
   detail: string
   approvalRequired: boolean
+  emailDeliveryConfigured?: boolean
 }

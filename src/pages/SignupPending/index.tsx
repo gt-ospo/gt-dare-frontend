@@ -2,8 +2,11 @@ import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import AuthCard from '@/components/Auth/AuthCard'
 import AuthFormFooter from '@/components/Auth/AuthFormFooter'
+import ResendVerificationNotice from '@/components/Auth/ResendVerificationNotice'
+import { verificationGuidance } from '@/components/Auth/verificationMessages'
 import { useAppDispatch } from '@/redux/hooks'
 import { resendVerification } from '@/redux/asyncThunks/user'
+import { EmailVerificationSentResponse } from '@/redux/types/auth'
 
 const SignupPendingScreen = () => {
   const navigate = useNavigate()
@@ -11,17 +14,23 @@ const SignupPendingScreen = () => {
   const dispatch = useAppDispatch()
   const email =
     typeof location.state?.email === 'string' ? location.state.email : undefined
-  const [requested, setRequested] = useState(false)
+  const [result, setResult] = useState<EmailVerificationSentResponse | null>(
+    null
+  )
   const [sending, setSending] = useState(false)
+  const [resendError, setResendError] = useState(false)
+  const configured =
+    result?.emailDeliveryConfigured ?? location.state?.emailDeliveryConfigured
 
   const resend = async () => {
     if (!email || sending) return
     setSending(true)
+    setResendError(false)
+    setResult(null)
     try {
-      await dispatch(resendVerification({ email })).unwrap()
-      setRequested(true)
+      setResult(await dispatch(resendVerification({ email })).unwrap())
     } catch {
-      // The existing auth slice displays the request error in AuthCard.
+      setResendError(true)
     } finally {
       setSending(false)
     }
@@ -35,21 +44,25 @@ const SignupPendingScreen = () => {
       formikConfig={{ initialValues: {}, onSubmit: () => navigate('/login') }}
       buttonText='Back to login'
       footer={
-        email ? (
-          <>
+        <>
+          <p className='mt-3 text-sm text-muted-foreground'>
+            {verificationGuidance(configured)}
+          </p>
+          {email && (
             <AuthFormFooter
               text="Didn't receive the verification email?"
               routeText={sending ? 'Requesting…' : 'Resend'}
               onClick={resend}
             />
-            {requested && (
-              <p className='mt-3 text-sm text-muted-foreground'>
-                Verification requested again. Contact your deployment
-                administrator if it does not arrive.
-              </p>
-            )}
-          </>
-        ) : undefined
+          )}
+          {result && <ResendVerificationNotice result={result} />}
+          {resendError && (
+            <p role='alert' className='mt-3 text-sm text-destructive'>
+              We couldn’t request another email. Please try again or contact
+              support.
+            </p>
+          )}
+        </>
       }
     />
   )

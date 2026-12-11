@@ -1,5 +1,5 @@
 import React from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, ArrowUpRight, PlayCircle } from 'lucide-react'
 import { Container } from './primitives'
 import ArchitectureDiagram from './ArchitectureDiagram'
@@ -26,6 +26,16 @@ export const Hero: React.FC = () => {
       />
 
       <Container className='relative'>
+        <p className='mx-auto mb-8 max-w-3xl text-center text-sm text-muted-foreground'>
+          This overview describes the upstream DARE platform. GT-DARE’s screens
+          and available features may differ.{' '}
+          <Link
+            to='/training'
+            className='font-medium text-dare underline underline-offset-4'
+          >
+            Explore GT-DARE training
+          </Link>
+        </p>
         {/* Centered copy — deliberately minimal */}
         <div className='mx-auto max-w-3xl text-center'>
           <a

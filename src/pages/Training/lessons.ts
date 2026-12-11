@@ -253,9 +253,9 @@ export const lessons: Lesson[] = [
     ],
     steps: [
       'Download workshop-note.txt. Keep the filename unchanged.',
-      'Open Sources and choose Upload File. Select Basic explicitly; Advanced is a different document-processing choice.',
+      'Open Sources. Choose Upload, then Upload files. On an empty Sources page, you can also choose Upload files directly. Select Basic; Advanced is a different document-processing choice.',
       'Choose files to upload or browse, select workshop-note.txt, then choose Upload files.',
-      'Wait until Sources shows Processed in the Status column. Open the file through its Actions menu to inspect the content if needed.',
+      'Wait until the file shows Processed beside its name. To inspect it, select its name or choose View from its actions menu.',
     ],
     download: true,
     action: ['Open Sources', '/files'],
@@ -304,7 +304,7 @@ export const lessons: Lesson[] = [
     ],
     steps: [
       'Open Conversations. Use Create New Conversation or + to start a chat. If the toolbar is grey, select New Chat in the Mine tab. Choose an available model, then open the folder icon in the conversation toolbar.',
-      'Select workshop-note.txt in the Files tab and choose Done. Use Files for this exercise. Embeddings is a different way to search longer documents; you do not need it here.',
+      'Select workshop-note.txt in the Files tab and choose Done. The button may show a count, such as Done (1). Use Files for this exercise. Embeddings is a different way to search longer documents; you do not need it here.',
       'Send the document question below. Check the date, venue and calculation against the file. Ask the budget question afterward.',
       'If the model gives a budget amount, identify it as unsupported. The sample explicitly says that the budget has not been set.',
     ],

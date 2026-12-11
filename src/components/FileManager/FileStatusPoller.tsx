@@ -40,10 +40,8 @@ const FileStatusPoller: React.FC = () => {
               dispatch(getFolders())
             }
           })
-          .catch((error) => {
-            console.error('Polling error:', error)
-            clearInterval(interval)
-          })
+          // Retry on the next poll after a temporary request failure.
+          .catch((error) => console.warn('Polling error:', error))
       }, 5000)
 
       return () => clearInterval(interval)

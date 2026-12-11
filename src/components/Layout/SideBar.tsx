@@ -10,18 +10,30 @@ import {
   AcademicCapIcon,
   BeakerIcon,
   BookOpenIcon,
+  ArrowTopRightOnSquareIcon,
+  RectangleStackIcon,
+  Square2StackIcon,
 } from '@heroicons/react/24/outline'
 import { ChevronLeftIcon } from '@heroicons/react/20/solid'
 import { TooltipProvider } from '../ui/tooltip'
-import { useFeatureFlag } from '@/hooks/useFeatureFlag'
 import { useCanAccessResearch } from '@/hooks/useCanAccessResearch'
+import { useFeatureFlag } from '@/hooks/useFeatureFlag'
 import { useAppDispatch, useAppSelector } from '@/redux/hooks'
 import {
   openConversationTour,
   openPageTour,
 } from '@/redux/conversationTourSlice'
+import { openFeedback } from '@/redux/feedbackSlice'
+import {
+  AGENT_TEMPLATES_PATH, INTEGRATIONS_PATH, MEMORY_PATH,
+  PROMPT_TEMPLATES_PATH, SETTINGS_PATH, TEMPLATES_PATH,
+} from '@/routes/paths'
 import { UsersIcon } from '@heroicons/react/24/outline'
-import { getTourPageKeyFromPath } from '@/components/ConversationTour/pageTourSteps'
+import { getTourPageKeyFromPath } from '@/components/ConversationTour/tourRoutes'
+import {
+  isResearchToolsEnabled,
+  researchToolsSignInUrl,
+} from '@/utils/researchTools'
 
 const PromptsIcon = (props: React.SVGProps<SVGSVGElement>) => (
   <svg
@@ -115,6 +127,35 @@ const MemoryIcon = (props: React.SVGProps<SVGSVGElement>) => (
   </svg>
 )
 
+// Nav items whose sub-routes (a chat, a project) keep the item highlighted.
+const NESTED_ROUTE_PATHS = [
+  '/conversation',
+  '/projects',
+  '/help/user-guide',
+  TEMPLATES_PATH,
+  SETTINGS_PATH,
+]
+
+// Old GT shortcuts redirect to these current locations.
+const NAV_DESTINATIONS: Record<string, string> = {
+  '/prompts': PROMPT_TEMPLATES_PATH,
+  '/agents': AGENT_TEMPLATES_PATH,
+  '/mcp': INTEGRATIONS_PATH,
+  '/memory': MEMORY_PATH,
+}
+
+function isNavigationActive(path: string, pathname: string, visiblePaths: string[]): boolean {
+  const canonical = NAV_DESTINATIONS[path] ?? path
+  const nested = canonical !== path || NESTED_ROUTE_PATHS.includes(path)
+  const normalizedPathname = pathname.replace(/\/+$/, '') || '/'
+  const matches = (target: string) => normalizedPathname === target || normalizedPathname.startsWith(`${target}/`)
+  if ((path === SETTINGS_PATH || path === TEMPLATES_PATH) &&
+      Object.entries(NAV_DESTINATIONS).some(([shortcut, target]) =>
+        visiblePaths.includes(shortcut) && target.startsWith(`${path}/`) && matches(target)
+      )) return false
+  return nested ? matches(canonical) : normalizedPathname === (canonical.replace(/\/+$/, '') || '/')
+}
+
 const Sidebar = () => {
   const location = useLocation()
   const dispatch = useAppDispatch()
@@ -122,13 +163,19 @@ const Sidebar = () => {
   const hasOwnedGroups = useAppSelector(
     (state) => state.billing.ownedGroups.length > 0
   )
+  const canAccessResearch = useCanAccessResearch()
   const enableMcp = useFeatureFlag('enableMcp')
   const enableMemory = useFeatureFlag('enableMemory')
-  const canAccessResearch = useCanAccessResearch()
+  const showResearchTools =
+    useFeatureFlag('enableResearchTools') && isResearchToolsEnabled()
 
   const handleStartTutorial = useCallback(() => {
     const pageKey = getTourPageKeyFromPath(location.pathname)
-    if (!pageKey) return
+    if (!pageKey) {
+      // No tour for this page: Ask DARE can explain it instead.
+      dispatch(openFeedback())
+      return
+    }
 
     if (pageKey === 'conversation') {
       // Conversation tour uses its own overlay inside ConversationLayout
@@ -139,17 +186,17 @@ const Sidebar = () => {
   }, [location.pathname, dispatch])
 
   useEffect(() => {
+    let isMobile = window.innerWidth < 768
+    setIsCollapsed(isMobile)
     const handleResize = () => {
-      if (window.innerWidth < 768) {
-        setIsCollapsed(true)
-      } else {
-        setIsCollapsed(false)
+      const nextIsMobile = window.innerWidth < 768
+      if (nextIsMobile !== isMobile) {
+        isMobile = nextIsMobile
+        setIsCollapsed(isMobile)
       }
     }
 
     window.addEventListener('resize', handleResize)
-    handleResize()
-
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
@@ -162,10 +209,12 @@ const Sidebar = () => {
   const menuItems: MenuItem[] = [
     { name: 'Dashboard', icon: RectangleGroupIcon, path: '/dashboard' },
     { name: 'Conversations', icon: ChatBubbleLeftIcon, path: '/conversation' },
+    { name: 'Projects', icon: RectangleStackIcon, path: '/projects' },
     { name: 'Sources', icon: FolderOpenIcon, path: '/files' },
+    { name: 'Templates', icon: Square2StackIcon, path: TEMPLATES_PATH },
     { name: 'Prompts', icon: PromptsIcon, path: '/prompts' },
-    { name: 'Workflows', icon: WorkflowsIcon, path: '/workflows' },
     { name: 'Agents', icon: AgentsIcon, path: '/agents' },
+    { name: 'Workflows', icon: WorkflowsIcon, path: '/workflows' },
     ...(canAccessResearch
       ? [{ name: 'Research', icon: BeakerIcon, path: '/research' }]
       : []),
@@ -177,6 +226,16 @@ const Sidebar = () => {
       : []),
   ]
 
+  const visiblePaths = menuItems.map((item) => item.path)
+
+  // noopener keeps the new tab from reaching back through window.opener --
+  // it is a different origin holding a signed-in session, so it should not be
+  // scriptable from here.
+  const handleGoToResearchTools = () => {
+    const url = researchToolsSignInUrl()
+    if (url) window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
   const bottomItems = [
     { name: 'Cost Tracking', icon: CreditCardIcon, path: '/billing/' },
     ...(hasOwnedGroups
@@ -184,7 +243,7 @@ const Sidebar = () => {
       : []),
     { name: 'User Manual', icon: BookOpenIcon, path: '/help/user-guide' },
     { name: 'Help & support', icon: QuestionMarkCircleIcon, path: '/help' },
-    { name: 'Settings', icon: Cog8ToothIcon, path: '/settings' },
+    { name: 'Settings', icon: Cog8ToothIcon, path: SETTINGS_PATH },
   ]
 
   return (
@@ -215,17 +274,15 @@ const Sidebar = () => {
           className='flex min-h-0 grow flex-col gap-1 overflow-y-auto p-2 font-sans text-base font-normal'
         >
           {menuItems.map((item) => {
-            const isActive =
-              item.path === '/conversation'
-                ? location.pathname.startsWith('/conversation')
-                : location.pathname === item.path
+            const isActive = isNavigationActive(item.path, location.pathname, visiblePaths)
             return (
               <Link
                 key={item.name}
                 to={item.path}
                 title={isCollapsed ? item.name : undefined}
                 aria-label={item.name}
-                className={`flex w-full items-center rounded-xl p-3 text-start leading-tight outline-hidden transition-all ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex w-full items-center rounded-xl p-3 text-start leading-tight outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset transition-all ${
                   isActive
                     ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                     : 'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground'
@@ -234,6 +291,7 @@ const Sidebar = () => {
                 <div className={`${isCollapsed ? 'mx-auto' : 'mr-2'} relative`}>
                   {isActive ? (
                     <item.icon
+                      aria-hidden='true'
                       className='h-5 w-5 shrink-0 font-bold transition-all duration-300'
                       style={{
                         fill: 'none',
@@ -242,7 +300,7 @@ const Sidebar = () => {
                       }}
                     />
                   ) : (
-                    <item.icon className='h-5 w-5 shrink-0 font-bold transition-all duration-300' />
+                    <item.icon aria-hidden='true' className='h-5 w-5 shrink-0 font-bold transition-all duration-300' />
                   )}
                 </div>
                 <span
@@ -262,14 +320,14 @@ const Sidebar = () => {
             )
           })}
 
-          <div className='sticky bottom-0 z-10 mt-auto bg-sidebar'>
+          <div className='mt-auto bg-sidebar'>
             {/* Tutorial button */}
             <button
               onClick={handleStartTutorial}
-              className='flex w-full items-center rounded-lg p-3 text-start leading-tight outline-hidden transition-all hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground'
+              className='flex w-full items-center rounded-lg p-3 text-start leading-tight outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset transition-all hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground'
             >
               <div className={`${isCollapsed ? 'mx-auto' : 'mr-4'} relative`}>
-                <AcademicCapIcon className='h-5 w-5 shrink-0 font-bold transition-all duration-300' />
+                <AcademicCapIcon aria-hidden='true' className='h-5 w-5 shrink-0 font-bold transition-all duration-300' />
               </div>
               <span
                 className={`whitespace-nowrap transition-all duration-300 ${
@@ -282,15 +340,36 @@ const Sidebar = () => {
               </span>
             </button>
 
+            {showResearchTools && (
+              <button
+                onClick={handleGoToResearchTools}
+                className='flex w-full items-center rounded-lg p-3 text-start leading-tight outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset transition-all hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground'
+              >
+                <div className={`${isCollapsed ? 'mx-auto' : 'mr-4'} relative`}>
+                  <ArrowTopRightOnSquareIcon aria-hidden='true' className='h-5 w-5 shrink-0 font-bold transition-all duration-300' />
+                </div>
+                <span
+                  className={`whitespace-nowrap transition-all duration-300 ${
+                    isCollapsed
+                      ? 'w-0 overflow-hidden opacity-0'
+                      : 'w-auto opacity-100'
+                  }`}
+                >
+                  Research Tools
+                </span>
+              </button>
+            )}
+
             {bottomItems.map((item) => {
-              const isActive = location.pathname === item.path
+              const isActive = isNavigationActive(item.path, location.pathname, visiblePaths)
               return (
                 <Link
                   key={item.name}
                   to={item.path}
                   title={isCollapsed ? item.name : undefined}
                   aria-label={item.name}
-                  className={`flex w-full items-center rounded-lg p-3 text-start leading-tight outline-hidden transition-all ${
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`flex w-full items-center rounded-lg p-3 text-start leading-tight outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset transition-all ${
                     isActive
                       ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                       : 'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground'
@@ -301,6 +380,7 @@ const Sidebar = () => {
                   >
                     {isActive ? (
                       <item.icon
+                        aria-hidden='true'
                         className='h-5 w-5 shrink-0 font-bold transition-all duration-300'
                         style={{
                           fill: 'none',
@@ -309,7 +389,7 @@ const Sidebar = () => {
                         }}
                       />
                     ) : (
-                      <item.icon className='h-5 w-5 shrink-0 font-bold transition-all duration-300' />
+                      <item.icon aria-hidden='true' className='h-5 w-5 shrink-0 font-bold transition-all duration-300' />
                     )}
                   </div>
                   <span

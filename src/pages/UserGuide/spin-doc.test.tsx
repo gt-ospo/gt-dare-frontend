@@ -19,7 +19,7 @@ it('explains fixed new-document search and existing SPIN documents', () => {
       />
     </StaticRouter>
   )
-  expect(html).toContain('New uploads use IBM Granite')
+  expect(html).toContain('New documents processed for search in GT-DARE use IBM Granite')
   expect(html).toContain('original personal SPIN connection')
   expect(html).toContain('choose Basic for a SPIN document')
   expect(html).toContain('upload the original file again')

@@ -15,7 +15,11 @@ import { AddLiteLLMKeyModal } from './AddLiteLLMKeyModal'
 import { AddBYOKeyModal } from './AddBYOKeyModal'
 import { EditLiteLLMBackgroundModelModal } from './EditLiteLLMBackgroundModelModal'
 import { useFeatureFlag } from '@/hooks/useFeatureFlag'
-import { formatWalletBalance, needsBackgroundModel } from '@/utils/wallets'
+import {
+  formatBalanceOfCeiling,
+  formatWalletBalance,
+  needsBackgroundModel,
+} from '@/utils/wallets'
 import {
   AlertTriangle,
   CreditCard as CreditCardIcon,
@@ -104,7 +108,11 @@ export const WalletPopover: React.FC = () => {
                 <p className='mt-0.5 truncate text-base font-semibold'>
                   {triggerLabel}
                 </p>
-                <p className='text-xs text-white/85'>{triggerSecondary}</p>
+                <p className='text-xs text-white/85'>
+                  {active?.status.kind === 'BALANCE'
+                    ? formatBalanceOfCeiling(active.status)
+                    : triggerSecondary}
+                </p>
               </div>
               <Button
                 size='sm'

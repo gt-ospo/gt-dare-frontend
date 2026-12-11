@@ -48,6 +48,17 @@ currently target `dev`; keep PACE mail, VPN and host configuration in the GT for
 Before merging upstream, compare the whole diff and retest GT navigation, signup
 gates and documentation routes.
 
+The current local reconciliation is incomplete and must not be treated as a
+release. In particular, resolve and test file cleanup, usage accounting and
+account approval before preparing a deployment. Shared SSO and NRP integration
+remain unverified. The generic backend deployment guide mentions `SSO_JWT_KEY`;
+do not interpret that as approval to enable shared SSO or change GT token
+signing. Review the paired authentication behavior before changing it.
+
+The current docs-site sync and pre-commit hook can delete or stage generated
+pages, including GT-specific content. Follow the warning in
+[the docs-site README](../docs-site/README.md) before running either.
+
 The November 14 local checkout also contains an unreleased initial-decline
 reapplication feature. Its `/request-review` instructions belong with that backend
 and frontend release. A documentation-only release based on the current deployed

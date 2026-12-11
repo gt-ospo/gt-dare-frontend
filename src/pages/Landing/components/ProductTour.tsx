@@ -15,10 +15,8 @@ import DemoVideoPlayer from './DemoVideoPlayer'
 import { DEMO_VIDEO } from '../demoVideo'
 
 /**
- * Product tour — real screenshots of the shipping console, one stop per major
- * feature. The bento above (Capabilities) *describes* the platform; this
- * section *shows* it. Screenshots live in /public/screenshots and are lazy
- * loaded, so the tour adds nothing to first paint.
+ * Examples from the upstream DARE console. Screens and features can differ
+ * across deployments. Screenshots are lazy loaded from /public/screenshots.
  */
 
 type BaseStop = {
@@ -89,8 +87,7 @@ const FEATURE_STOPS: ScreenshotStop[] = [
     key: 'costs',
     icon: Wallet,
     title: 'Cost tracking',
-    blurb:
-      'A wallet per user and a ledger per message — every token, model, and dollar accounted for.',
+    blurb: 'Review wallet balances and recorded transactions.',
     src: '/screenshots/cost-wallet.png',
     alt: 'DARE cost tracking page with wallet balance and a per-message transaction history',
   },
@@ -99,7 +96,7 @@ const FEATURE_STOPS: ScreenshotStop[] = [
     icon: FolderSearch,
     title: 'Files & RAG',
     blurb:
-      'Upload a corpus, tag and organize it, and ground every answer in your own materials.',
+      'Upload and organize documents, then use them to provide context for answers.',
     src: '/screenshots/files.png',
     alt: 'DARE file manager listing uploaded documents with processing status and tag filters',
   },
@@ -125,15 +122,14 @@ export const ProductTour: React.FC = () => {
       <Container>
         <div className='grid items-end gap-10 lg:grid-cols-12'>
           <div className='lg:col-span-7'>
-            <Eyebrow index='02'>Product tour</Eyebrow>
+            <Eyebrow index='02'>Upstream examples</Eyebrow>
             <SectionTitle className='mt-5'>
-              Not mockups. The shipping console.
+              A look at the CMU DARE console.
             </SectionTitle>
           </div>
           <p className='text-base leading-relaxed text-muted-foreground lg:col-span-5'>
-            From the usage dashboard and per-message energy metering to the
-            workflow canvas and the research review loop — this is what your
-            community sees on day one.
+            These examples show the upstream DARE platform. GT-DARE's screens,
+            models and available features may differ.
           </p>
         </div>
 

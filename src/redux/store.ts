@@ -26,9 +26,13 @@ import conversationTourReducer from './conversationTourSlice'
 import featureFlagsReducer from './featureFlagsSlice'
 import researchReducer from './researchSlice'
 import libraryReducer from './librarySlice'
+import projectReducer from './projectSlice'
+import assistantReducer from './assistantSlice'
+import releaseNotesReducer from './releaseNotesSlice'
 import { socketMiddleware } from './middleware/socketMiddleware'
 import { workflowSocketMiddleware } from './middleware/workflowSocketMiddleware'
 import { createBillingRefreshMiddleware } from './middleware/billingRefreshMiddleware'
+import { assistantSocketMiddleware } from './middleware/assistantSocketMiddleware'
 import ensembleReducer from './ensembleSlice'
 import { saveDraftsToLocalStorage } from '../utils/draftStorage'
 import { debugLog, setDebugLogsAccessor } from '@/utils/debugLogger'
@@ -63,7 +67,10 @@ export const store = configureStore({
     featureFlags: featureFlagsReducer,
     research: researchReducer,
     library: libraryReducer,
+    project: projectReducer,
     ensemble: ensembleReducer,
+    assistant: assistantReducer,
+    releaseNotes: releaseNotesReducer,
   },
   middleware: (getDefaultMiddleware) => {
     // Draft persistence middleware
@@ -100,6 +107,7 @@ export const store = configureStore({
       .concat(createBillingRefreshMiddleware())
       .concat(socketMiddleware)
       .concat(workflowSocketMiddleware)
+      .concat(assistantSocketMiddleware)
   },
   enhancers: (getDefaultEnhancers) =>
     getDefaultEnhancers().concat(sentryReduxEnhancer),
