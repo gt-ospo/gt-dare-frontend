@@ -6,6 +6,15 @@
  */
 
 import { createSlice, createAction } from '@reduxjs/toolkit'
+import { SenderType } from '@/utils/constants/conversation'
+import {
+  CHAT_VALIDATION_ERROR,
+  SOCKET_REGENERATE,
+  SOCKET_SEND_MESSAGE,
+  SOCKET_UNSUBSCRIBE,
+  type socketSendMessage,
+  type socketUnsubscribe,
+} from '../middleware/socketMiddleware'
 import type { Artifact, ArtifactType, ArtifactStatus } from '../types/artifact'
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -17,6 +26,10 @@ export interface SocketState {
   subscribedConversations: string[]
   error: string | null
   billingError: BillingError | null
+  chatSend: {
+    conversationId: string
+    status: 'pending' | 'rejected' | 'dismissed'
+  } | null
 }
 
 export enum BillingErrorCode {
@@ -35,7 +48,7 @@ export interface BillingError {
 interface SocketErrorEvent {
   type: 'error'
   errorCode: string
-  errorMessage: string
+  errorMessage?: string
 }
 
 const BILLING_ERROR_CODES = new Set<string>(Object.values(BillingErrorCode))
@@ -92,6 +105,7 @@ const initialState: SocketState = {
   subscribedConversations: [],
   error: null,
   billingError: null,
+  chatSend: null,
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -105,6 +119,10 @@ export const socketSlice = createSlice({
     clearError: (state) => {
       state.error = null
     },
+    dismissSendWarning: (state) => {
+      if (state.chatSend?.status === 'rejected')
+        state.chatSend.status = 'dismissed'
+    },
     clearBillingError: (state) => {
       state.billingError = null
     },
@@ -117,6 +135,7 @@ export const socketSlice = createSlice({
       })
       .addCase(socketDisconnected, (state, action) => {
         state.connected = false
+        state.chatSend = null
         if (action.payload?.reason) {
           state.error = `Disconnected: ${action.payload.reason}`
         }
@@ -135,18 +154,62 @@ export const socketSlice = createSlice({
           (id) => id !== action.payload.conversationId
         )
       })
+      .addCase(
+        SOCKET_SEND_MESSAGE,
+        (state, action: ReturnType<typeof socketSendMessage>) => {
+          if (state.connected) {
+            state.chatSend = {
+              conversationId: action.payload.conversationId,
+              status: 'pending',
+            }
+          }
+        }
+      )
+      .addCase(
+        SOCKET_UNSUBSCRIBE,
+        (state, action: ReturnType<typeof socketUnsubscribe>) => {
+          if (state.chatSend?.conversationId === action.payload.conversationId)
+            state.chatSend = null
+        }
+      )
+      .addCase(SOCKET_REGENERATE, (state) => {
+        state.chatSend = null
+      })
       .addCase(socketSendError, (state, action) => {
+        state.chatSend = null
         state.error = action.payload.error || 'Failed to send message'
       })
       .addCase(socketSubscribeError, (state, action) => {
         state.error = action.payload.error || 'Failed to subscribe'
       })
+      .addCase(
+        'socket/message',
+        (
+          state,
+          action: {
+            type: 'socket/message'
+            payload: { senderType: SenderType }
+          }
+        ) => {
+          if (action.payload.senderType === SenderType.PLAYER)
+            state.chatSend = null
+        }
+      )
       .addMatcher(
         (action): action is { type: string; payload: SocketErrorEvent } =>
           action.type === 'socket/error',
         (state, action) => {
           const { errorCode, errorMessage } = action.payload
-          if (isBillingErrorCode(errorCode)) {
+          if (errorCode === CHAT_VALIDATION_ERROR) {
+            if (state.chatSend?.status === 'pending')
+              state.chatSend.status = 'rejected'
+            return
+          }
+          state.chatSend = null
+          if (
+            isBillingErrorCode(errorCode) &&
+            typeof errorMessage === 'string'
+          ) {
             state.billingError = { code: errorCode, message: errorMessage }
           }
         }
@@ -154,7 +217,8 @@ export const socketSlice = createSlice({
   },
 })
 
-export const { clearError, clearBillingError } = socketSlice.actions
+export const { clearError, clearBillingError, dismissSendWarning } =
+  socketSlice.actions
 export default socketSlice.reducer
 
 // ════════════════════════════════════════════════════════════════════════════

@@ -9,6 +9,8 @@ import {
   updateSelectedDareTools,
 } from '../../redux/conversationSlice'
 import { AppDispatch, RootState } from '../../redux/store'
+import ChatSendWarning from './ChatSendWarning'
+import { rememberText, resolveDraft } from './chatDraft'
 import ModelPicker from './ModelPicker/index'
 import { selectProjectById } from '@/redux/projectSlice'
 import { isEnsembleActive } from '@/utils/ensemble'
@@ -52,14 +54,12 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
   disabled = false,
 }) => {
   const dispatch = useDispatch<AppDispatch>()
-  const conversationInput = useSelector(
+  const input = useSelector(
     (state: RootState) => state.conversation.conversationInput
   )
   const hasAttachedImages = useSelector(
     (state: RootState) => state.conversation.attachedImages.length > 0
   )
-  const hasMessageContent =
-    conversationInput.trim().length > 0 || hasAttachedImages
   const { stopGeneration } = useSocket()
   const streamingMessageId = useSelector((state: RootState) => {
     const messages = state.conversation.activeConversationMessages || []
@@ -102,6 +102,24 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
   const [showModelWarning, setShowModelWarning] = useState(false)
   const [modelPickerRequest, setModelPickerRequest] = useState(0)
   const [selectedQuill, setSelectedQuill] = useState<string | null>(null)
+  const send = useSelector((state: RootState) => state.socket.chatSend)
+  // The regular input is autosaved on navigation. Keep an unedited recovery
+  // local to the mounted composer, outside persisted drafts and Redux.
+  const [draft, setDraft] = useState<ReturnType<typeof rememberText>>(null)
+  const composer = {
+    conversationId: activeConversation?.conversationId,
+    input,
+    plainText:
+      !disabled && !editMessageId && !hasAttachedImages && !selectedQuill,
+    send,
+  }
+  const { draft: retained, input: conversationInput } = resolveDraft(
+    composer,
+    draft
+  )
+  if (draft !== retained) setDraft(retained)
+  const hasMessageContent =
+    conversationInput.trim().length > 0 || hasAttachedImages
   const mcpServers = useSelector((state: RootState) => state.mcp.servers)
   const mcpConnections = useSelector(
     (state: RootState) => state.mcp.connections
@@ -154,6 +172,7 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
 
   const handleInputChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     if (disabled) return
+    setDraft(null)
     const newValue = event.target.value
     dispatch(updateConversationInput(newValue))
 
@@ -220,6 +239,7 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
     dispatch(updateConversationInput(''))
     dispatch(clearDraftForConversation(activeConversation.conversationId))
     dispatch(clearAttachedImages())
+    setDraft(rememberText(composer, conversationInput))
     if (editMessageId && onCancelEdit) {
       onCancelEdit()
     }
@@ -330,6 +350,9 @@ const ConversationPill: React.FC<ConversationPillProps> = ({
               Please select a model before sending a message.
             </span>
           </div>
+        )}
+        {activeConversation && (
+          <ChatSendWarning conversationId={activeConversation.conversationId} />
         )}
         <ImagePreview />
         <div className='relative flex w-full items-center rounded-md px-4'>

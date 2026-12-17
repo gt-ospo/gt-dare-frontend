@@ -95,6 +95,8 @@ export interface SocketResponse {
   conversationId?: string
 }
 
+export const CHAT_VALIDATION_ERROR = 'validation_error'
+
 export interface SocketMessage {
   type: string
   [key: string]: unknown
@@ -361,6 +363,18 @@ export function createSocketMiddleware(): Middleware<StopDispatch> {
 
         // Incoming messages → dispatch as actions
         socket.on('message', (data) => {
+          // A positive send acknowledgement can precede a validation failure.
+          // Keep provider details out of Redux, diagnostics and the UI.
+          if (
+            data.type === 'error' &&
+            data.errorCode === CHAT_VALIDATION_ERROR
+          ) {
+            dispatch({
+              type: 'socket/error',
+              payload: { type: 'error', errorCode: CHAT_VALIDATION_ERROR },
+            })
+            return
+          }
           dispatch({ type: `socket/${data.type}`, payload: data })
           // Refresh the header balance so it tracks spend without a reload.
           if (isFinalAiMessage(data)) {

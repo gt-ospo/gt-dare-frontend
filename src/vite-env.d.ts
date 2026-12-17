@@ -1,6 +1,9 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  /** Opt in only for the reassigned GT-DARE HTTPS ports. */
+  readonly VITE_GT_PORT_ROLE?: 'production' | 'development'
+
   /**
    * The environment the app is running in
    * @values 'local' | 'dare-staging' | 'dare-production' | 'gt-production'
