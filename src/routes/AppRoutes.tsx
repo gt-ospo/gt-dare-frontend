@@ -7,6 +7,7 @@ import Files from '../pages/Files'
 import VerifyCodeScreen from '../pages/VerifyCode'
 import LoginScreen from '../pages/Login'
 import UserGuide from '../pages/UserGuide'
+import WorkshopVideos from '../pages/UserGuide/WorkshopVideos'
 import Training from '../pages/Training'
 import AccessHelp from '../pages/AccessHelp'
 import ForgotScreen from '../pages/ForgotPassword'
@@ -76,6 +77,7 @@ const AppRoutes = () => {
         <Routes>
           <Route path='/login' element={<LoginScreen />} />
           <Route path='/access-help' element={<AccessHelp />} />
+          <Route path='/training/videos' element={<WorkshopVideos />} />
           <Route path='/training' element={<Training />} />
           <Route path='/user-guide' element={<AccessHelp />} />
           <Route path='/request-access' element={<RequestAccessScreen />} />
@@ -241,6 +243,10 @@ const AppRoutes = () => {
             <Route path='/help' element={<Help />} />
             <Route path='/help/user-guide' element={<UserGuide />} />
             <Route path='/help/training' element={<Training inWorkspace />} />
+            <Route
+              path='/help/user-guide/videos'
+              element={<WorkshopVideos inWorkspace />}
+            />
             <Route path='/help/user-guide/:topicId' element={<UserGuide />} />
             {/* OAuth callback landing — must stay OUTSIDE the enableMcp gate:
                 the flag is false while still loading right after the redirect,

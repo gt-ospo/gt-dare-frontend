@@ -4,13 +4,16 @@ import {
   ArrowUpRight,
   ChevronDown,
   LifeBuoy,
+  CirclePlay,
 } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import GuideArticle from '@/components/Documentation/GuideArticle'
+import { useManualLessons } from './manualLessons'
 import { manualTopics } from './topics'
 
 const UserGuide = () => {
   const { topicId } = useParams<{ topicId: string }>()
+  const videos = useManualLessons()
   if (topicId) {
     const topicIndex = manualTopics.findIndex((entry) => entry.id === topicId)
     const topic = manualTopics[topicIndex]
@@ -23,6 +26,7 @@ const UserGuide = () => {
           </Link>
         </section>
       )
+    const related = videos?.filter((lesson) => lesson.topic === topic.title)
     const topicLinks = manualTopics.map((entry, index) => (
       <Link
         key={entry.id}
@@ -59,6 +63,23 @@ const UserGuide = () => {
         </nav>
         <div className='grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_15rem] print:block'>
           <div className='min-w-0 rounded-2xl border border-border bg-card print:border-0'>
+            {related && related.length > 0 && (
+              <nav
+                aria-label='Related video tutorials'
+                className='flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border px-5 py-3 text-sm print:hidden'
+              >
+                <span className='font-semibold'>Video tutorials</span>
+                {related.map((lesson) => (
+                  <Link
+                    key={lesson.id}
+                    className='inline-flex items-center gap-1.5 text-foreground hover:underline'
+                    to={'/help/user-guide/videos?lesson=' + lesson.id}
+                  >
+                    <CirclePlay size={17} aria-hidden='true' /> {lesson.title}
+                  </Link>
+                ))}
+              </nav>
+            )}
             <GuideArticle
               markdown={topic.markdown}
               backTo='/help/user-guide'
@@ -178,6 +199,31 @@ const UserGuide = () => {
           </aside>
         </div>
       </div>
+      {videos && videos.length > 0 && (
+        <Link
+          to='/help/user-guide/videos'
+          className='flex flex-wrap items-center gap-4 rounded-2xl border border-border bg-card p-5 transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring sm:px-8 print:hidden'
+        >
+          <span className='rounded-xl bg-dare-gradient p-3 text-white'>
+            <CirclePlay size={28} aria-hidden='true' />
+          </span>
+          <div className='min-w-0 flex-1'>
+            <h2 className='text-xl font-semibold tracking-tight'>
+              Video tutorials
+            </h2>
+            <p className='mt-1 text-sm text-muted-foreground'>
+              Follow a workshop from a sample note to a PDF you can share.
+            </p>
+          </div>
+          <span className='inline-flex items-center gap-3 text-sm font-semibold text-foreground'>
+            {videos.length} lessons ·{' '}
+            {Math.ceil(
+              videos.reduce((total, video) => total + video.seconds, 0) / 60
+            )}{' '}
+            min <ArrowRight size={18} aria-hidden='true' />
+          </span>
+        </Link>
+      )}
       <div className='grid gap-6 lg:grid-cols-3'>
         {[
           {

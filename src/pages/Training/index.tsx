@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Download, ExternalLink, BookOpen } from 'lucide-react'
+import { Download, ExternalLink, BookOpen, CirclePlay } from 'lucide-react'
+import { useManualLessons } from '../UserGuide/manualLessons'
 import PublicLayout from '@/components/Auth/PublicLayout'
 import { lessons } from './lessons'
 import TrainingNavigation from './TrainingNavigation'
@@ -16,6 +17,7 @@ interface TrainingProps {
   inWorkspace?: boolean
 }
 const Training = ({ inWorkspace = false }: TrainingProps) => {
+  const videos = useManualLessons()
   const [params, setParams] = useSearchParams()
   const heading = useRef<HTMLHeadingElement>(null)
   const [progress, setProgress] = useState<TrainingProgress>(() => {
@@ -91,6 +93,14 @@ const Training = ({ inWorkspace = false }: TrainingProps) => {
               conversation. About 30–45 minutes, plus account review.
             </p>
           </div>
+          {videos && videos.length > 0 && (
+            <Link
+              to={inWorkspace ? '/help/user-guide/videos' : '/training/videos'}
+              className='training-hero-link inline-flex min-h-11 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold'
+            >
+              <CirclePlay size={18} aria-hidden='true' /> Video tutorials
+            </Link>
+          )}
           <a
             href='/login'
             target='_blank'
