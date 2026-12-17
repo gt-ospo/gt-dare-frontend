@@ -12,11 +12,17 @@ export interface ErrorResponse {
   message: string
 }
 
+export interface EmailVerificationSentResponse {
+  detail: string
+  emailDeliveryConfigured?: boolean
+}
+
 export interface VerifyEmailResponse {
   detail: string
   access?: string
   refresh?: string
   alreadyVerified?: boolean
+  approvalRequired?: boolean
 }
 
 export interface ResetPasswordResponse {
@@ -33,4 +39,10 @@ export interface UploadProfilePictureResponse {
   avatarUrl: string
   avatarType: string
   message: string
+}
+
+export interface RegistrationResponse {
+  detail: string
+  approvalRequired: boolean
+  emailDeliveryConfigured?: boolean
 }

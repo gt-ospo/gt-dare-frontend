@@ -9,12 +9,12 @@
 export const LINKS = {
   console: '/dashboard',
   deploymentGuide: '/docs/',
-  architecture: '/docs/backend/architecture/',
-  contributing: '/docs/frontend/contributing/',
+  architecture: '/docs/explanation/architecture/',
+  contributing: '/docs/how-to/contribute-frontend/',
   brandUsage: '/docs/reference/brand/',
   repository: 'https://github.com/cmudco',
   community: 'https://github.com/cmudco',
-  pilotAccount: 'mailto:dare@cmu.edu?subject=DARE%20pilot%20account%20request',
+  pilotAccount: '/request-access',
   partner: 'mailto:vks@andrew.cmu.edu?subject=DARE%20partnership',
   contact: 'mailto:vks@andrew.cmu.edu?subject=DARE%20inquiry',
 } as const

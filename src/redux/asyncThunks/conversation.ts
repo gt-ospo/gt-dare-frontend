@@ -2,6 +2,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit'
 import {
   Conversation,
   ConversationSummary,
+  CreateConversationRequest,
   ConversationSortOrder,
   Message,
   MessageReaction,
@@ -14,6 +15,7 @@ import {
   getConversationAPI,
   deleteConversationAPI,
   updateConversationAPI,
+  applyAgentAPI,
   updateMessageAPI,
   updateConversationSortOrderAPI,
   deleteMultipleConversationsAPI,
@@ -27,8 +29,14 @@ import {
   getConversationMessagesAPI,
 } from '../../api/conversation'
 import { AppDispatch, RootState } from '../store'
+import { selectLibraries } from '../librarySlice'
+import { Agent } from '../types/agent'
+import { MyFile } from '../types/files'
+import { SharedLibrary } from '../types/library'
 import { sendSocketMessage } from './socketMessages'
+import { fetchProjects } from './project'
 import { LLMModel, PickerModel, WalletMeta } from '../types/conversation'
+import { ProjectSourceMode } from '@/utils/constants/project'
 
 interface PickerModelsPayload {
   models: PickerModel[]
@@ -108,28 +116,43 @@ export const fetchConversationById = createAsyncThunk<
 
 export const createConversation = createAsyncThunk<
   Conversation,
-  void,
+  CreateConversationRequest | void,
   { rejectValue: string }
->('conversation/createConversation', async (_, thunkAPI) => {
+>('conversation/createConversation', async (request, thunkAPI) => {
   try {
-    const newConversation = await createConversationAPI()
+    const newConversation = await createConversationAPI(request ?? {})
+    if (newConversation.project !== null) {
+      thunkAPI.dispatch(fetchProjects())
+    }
     return newConversation
   } catch (error) {
     return thunkAPI.rejectWithValue((error as Error).message)
   }
 })
 
-export const deleteConversation = createAsyncThunk(
-  'conversation/deleteConversation',
-  async (conversationId: string, thunkAPI) => {
-    try {
-      await deleteConversationAPI(conversationId)
-      return conversationId
-    } catch (error) {
-      return thunkAPI.rejectWithValue((error as Error).message)
+const anyInProject = (state: RootState, conversationIds: string[]) =>
+  state.conversation.conversations.some(
+    (conversation) =>
+      conversation.project !== null &&
+      conversationIds.includes(conversation.conversationId)
+  )
+
+export const deleteConversation = createAsyncThunk<
+  string,
+  string,
+  { state: RootState; rejectValue: string }
+>('conversation/deleteConversation', async (conversationId, thunkAPI) => {
+  try {
+    const inProject = anyInProject(thunkAPI.getState(), [conversationId])
+    await deleteConversationAPI(conversationId)
+    if (inProject) {
+      thunkAPI.dispatch(fetchProjects())
     }
+    return conversationId
+  } catch (error) {
+    return thunkAPI.rejectWithValue((error as Error).message)
   }
-)
+})
 
 export const updateConversation = createAsyncThunk<
   Conversation,
@@ -146,6 +169,40 @@ export const updateConversation = createAsyncThunk<
       return updatedConversation
     } catch (error) {
       return thunkAPI.rejectWithValue((error as Error).message)
+    }
+  }
+)
+
+export interface AppliedAgent {
+  conversation: Conversation
+  /** The agent's model, which wins over the model that last answered in the chat. */
+  modelRef: string | null
+  /** Catalogs the chat's selected sources are resolved against. */
+  files: MyFile[]
+  libraries: SharedLibrary[]
+}
+
+export const applyAgentToConversation = createAsyncThunk<
+  AppliedAgent,
+  { conversationId: string; agent: Agent | null },
+  { state: RootState; rejectValue: string }
+>(
+  'conversation/applyAgent',
+  async ({ conversationId, agent }, { getState, rejectWithValue }) => {
+    try {
+      const conversation = await applyAgentAPI(
+        conversationId,
+        agent?.id ?? null
+      )
+      const state = getState()
+      return {
+        conversation,
+        modelRef: agent?.modelRef ?? null,
+        files: state.files.files,
+        libraries: selectLibraries(state),
+      }
+    } catch (error) {
+      return rejectWithValue((error as Error).message)
     }
   }
 )
@@ -200,6 +257,34 @@ export const updateConversationSelectedIds = createAsyncThunk<
   }
 )
 
+export interface SwitchChatSourceModeRequest {
+  /** The chat's project files; other selections are left alone. */
+  fileIds: number[]
+  mode: ProjectSourceMode
+}
+
+/** Move a project chat's files between search and full-file reading. */
+export const switchChatSourceMode = createAsyncThunk<
+  Conversation,
+  SwitchChatSourceModeRequest,
+  { state: RootState; rejectValue: string }
+>('conversation/switchChatSourceMode', async (_request, thunkAPI) => {
+  // The pending reducer has already moved the files; persist the result.
+  const { conversation } = thunkAPI.getState()
+  const active = conversation.activeConversation
+  if (!active) return thunkAPI.rejectWithValue('No active chat.')
+  try {
+    return await updateConversationAPI(active.conversationId, {
+      selectedFileIds: conversation.selectedFiles.map((file) => file.id),
+      selectedEmbeddingIds: conversation.selectedEmbeddings.map(
+        (file) => file.id
+      ),
+    })
+  } catch (error) {
+    return thunkAPI.rejectWithValue((error as Error).message)
+  }
+})
+
 export const sendMessage = createAsyncThunk<
   void,
   Partial<Message> & { filePath?: string },
@@ -233,12 +318,16 @@ export const updateConversationSortOrder = createAsyncThunk<
 export const deleteMultipleConversations = createAsyncThunk<
   string[],
   string[],
-  { rejectValue: string }
+  { state: RootState; rejectValue: string }
 >(
   'conversation/deleteMultipleConversations',
   async (conversationIds, thunkAPI) => {
     try {
+      const inProject = anyInProject(thunkAPI.getState(), conversationIds)
       await deleteMultipleConversationsAPI(conversationIds)
+      if (inProject) {
+        thunkAPI.dispatch(fetchProjects())
+      }
       return conversationIds
     } catch (error) {
       return thunkAPI.rejectWithValue((error as Error).message)
@@ -248,9 +337,13 @@ export const deleteMultipleConversations = createAsyncThunk<
 
 export const cloneConversation = createAsyncThunk(
   'conversation/cloneConversation',
-  async (conversationId: string, { rejectWithValue }) => {
+  async (conversationId: string, { dispatch, rejectWithValue }) => {
     try {
-      return await cloneConversationAPI(conversationId)
+      const clone = await cloneConversationAPI(conversationId)
+      if (clone.project !== null) {
+        dispatch(fetchProjects())
+      }
+      return clone
     } catch (error) {
       return rejectWithValue((error as Error).message)
     }

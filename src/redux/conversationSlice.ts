@@ -22,8 +22,16 @@ import {
   publishConversation,
   forkConversation,
   fetchConversationMessages,
+  applyAgentToConversation,
+  switchChatSourceMode,
 } from './asyncThunks/conversation'
 import {
+  deleteProject,
+  moveConversationsToProject,
+} from './asyncThunks/project'
+import {
+  ModelSettings,
+  ConversationState,
   Message,
   Conversation,
   ConversationSummary,
@@ -56,14 +64,96 @@ import { Tag } from './types/tags'
 import { SharedLibrary } from './types/library'
 import { Prompt } from './types/prompt'
 import {
-  selectAppropriateModel,
-  syncModelsWithImageGenerationState,
-  syncModelsWithAudioTranscriptionState,
+  filterPickerEntriesByImageGeneration,
+  syncPickerEntriesWithMode,
 } from './utils/modelSyncHelpers'
-import { EffortLevel } from '@/utils/constants/model'
 import { userLogin, userLogout } from './asyncThunks/user'
+import { ProjectSourceMode } from '@/utils/constants/project'
 
-export const conversationSlice = createSlice({
+/** Make `conversation` the active chat and mirror its toggles and model choice. */
+function setActiveConversation(
+  state: ConversationState,
+  conversation: Conversation | null
+) {
+  state.activeConversation = conversation
+  if (conversation) {
+    // Update toggle states from conversation
+    state.webSearchEnabled = conversation.webSearchEnabled ?? false
+    state.webFetchEnabled = conversation.webFetchEnabled ?? false
+    state.codeSandboxEnabled = conversation.codeSandboxEnabled ?? false
+    state.imageGenerationEnabled = conversation.imageGenerationEnabled ?? false
+    state.audioTranscriptionEnabled =
+      conversation.audioTranscriptionEnabled ?? false
+    state.artifactsEnabled = conversation.artifactsEnabled ?? false
+    state.memoryEnabled = conversation.memoryEnabled ?? false
+
+    const desired = conversation.selectedModelRef ?? null
+
+    syncPickerEntriesWithMode(state, desired)
+    // Preserve the saved choice until the catalog arrives and validates it.
+    if (!state.pickerEntries.length) state.selectedModel = desired
+  }
+}
+
+function selectModel(state: ConversationState, modelId: string | null) {
+  state.selectedModel = modelId
+  const selectedEntry = state.pickerEntries.find(
+    (entry) => entry.id === modelId
+  )
+  if (
+    selectedEntry?.supportsEffort &&
+    state.activeConversation &&
+    state.activeConversation.effort == null
+  ) {
+    state.activeConversation.effort = selectedEntry.defaultEffort
+  }
+}
+
+function selectSources(
+  state: ConversationState,
+  files: MyFile[],
+  fileIds: number[],
+  embeddingIds: number[]
+) {
+  state.selectedFiles = files.filter((file) => fileIds.includes(file.id))
+  state.selectedEmbeddings = files.filter((file) =>
+    embeddingIds.includes(file.id)
+  )
+}
+
+function selectLibraries(
+  state: ConversationState,
+  libraries: SharedLibrary[],
+  libraryIds: number[]
+) {
+  state.selectedLibraries = libraries.filter((library) =>
+    libraryIds.includes(library.id)
+  )
+}
+
+export /** Move the given files into the full-text or the search selection. */
+const moveFilesToSourceMode = (
+  state: ConversationState,
+  fileIds: number[],
+  mode: ProjectSourceMode
+) => {
+  const ids = new Set(fileIds)
+  const moving = new Map(
+    [...state.selectedFiles, ...state.selectedEmbeddings]
+      .filter((file) => ids.has(file.id))
+      .map((file) => [file.id, file])
+  )
+  const files = state.selectedFiles.filter((file) => !ids.has(file.id))
+  const embeddings = state.selectedEmbeddings.filter(
+    (file) => !ids.has(file.id)
+  )
+  if (mode === ProjectSourceMode.FULL) files.push(...moving.values())
+  else embeddings.push(...moving.values())
+  state.selectedFiles = files
+  state.selectedEmbeddings = embeddings
+}
+
+const conversationSlice = createSlice({
   name: 'conversation',
   initialState: {
     ...initialState,
@@ -76,37 +166,7 @@ export const conversationSlice = createSlice({
       state,
       action: PayloadAction<Conversation | null>
     ) {
-      state.activeConversation = action.payload
-      if (action.payload) {
-        // Update toggle states from conversation
-        state.webSearchEnabled = action.payload.webSearchEnabled ?? false
-        state.webFetchEnabled = action.payload.webFetchEnabled ?? false
-        state.imageGenerationEnabled =
-          action.payload.imageGenerationEnabled ?? false
-        state.audioTranscriptionEnabled =
-          action.payload.audioTranscriptionEnabled ?? false
-        state.artifactsEnabled = action.payload.artifactsEnabled ?? false
-        state.memoryEnabled = action.payload.memoryEnabled ?? false
-
-        // Conversation persists only the DB-backed LLM PK (integer);
-        // stringify to match the picker's opaque-id shape.
-        const desired =
-          action.payload.selectedModel != null
-            ? String(action.payload.selectedModel)
-            : null
-
-        // Sync picker entries based on the active mode (priority: audio >
-        // image > text).
-        if (action.payload.audioTranscriptionEnabled) {
-          syncModelsWithAudioTranscriptionState(state, true, desired)
-        } else if (action.payload.imageGenerationEnabled) {
-          syncModelsWithImageGenerationState(state, true, desired)
-        } else {
-          syncModelsWithImageGenerationState(state, false, desired)
-        }
-        // Preserve the saved choice until the catalog arrives and validates it.
-        if (!state.pickerEntries.length) state.selectedModel = desired
-      }
+      setActiveConversation(state, action.payload)
     },
     loadSelectedFilesFromIds(
       state,
@@ -120,12 +180,7 @@ export const conversationSlice = createSlice({
       const { files, selectedFileIds, selectedEmbeddingIds, selectedMediaIds } =
         action.payload
 
-      state.selectedFiles = files.filter((file) =>
-        selectedFileIds.includes(file.id)
-      )
-      state.selectedEmbeddings = files.filter((file) =>
-        selectedEmbeddingIds.includes(file.id)
-      )
+      selectSources(state, files, selectedFileIds, selectedEmbeddingIds)
       if (selectedMediaIds) {
         state.selectedMediaFiles = files.filter((file) =>
           selectedMediaIds.includes(file.id)
@@ -140,22 +195,10 @@ export const conversationSlice = createSlice({
       }>
     ) {
       const { libraries, selectedLibraryIds } = action.payload
-      state.selectedLibraries = libraries.filter((library) =>
-        selectedLibraryIds.includes(library.id)
-      )
+      selectLibraries(state, libraries, selectedLibraryIds)
     },
     updateSelectedModel(state, action: PayloadAction<string | null>) {
-      state.selectedModel = action.payload
-      const selectedEntry = state.pickerEntries.find(
-        (entry) => entry.id === action.payload
-      )
-      if (
-        selectedEntry?.supportsEffort &&
-        state.activeConversation &&
-        state.activeConversation.effort == null
-      ) {
-        state.activeConversation.effort = selectedEntry.defaultEffort
-      }
+      selectModel(state, action.payload)
     },
     setEnsembleDepth(state, action: PayloadAction<EnsembleDepth>) {
       state.ensemble.depth = action.payload
@@ -176,6 +219,9 @@ export const conversationSlice = createSlice({
       // preset's spare angles wait for the next seat to be filled.
       if (index === -1) {
         responderIds.push(action.payload)
+        // A bench seated without a single model selected still needs someone
+        // to fuse the answers.
+        state.ensemble.chairmanId ??= action.payload
       } else {
         responderIds.splice(index, 1)
         if (index < briefs.angles.length) briefs.angles.splice(index, 1)
@@ -230,6 +276,9 @@ export const conversationSlice = createSlice({
     updateSelectedLibraries(state, action: PayloadAction<SharedLibrary[]>) {
       state.selectedLibraries = action.payload
     },
+    setSourcePickerOpen(state, action: PayloadAction<boolean>) {
+      state.sourcePickerOpen = action.payload
+    },
     updateMemoryEnabled(state, action: PayloadAction<boolean>) {
       state.memoryEnabled = action.payload
     },
@@ -263,20 +312,22 @@ export const conversationSlice = createSlice({
     clearConversation(state) {
       state.activeConversationMessages = []
     },
-    updateTemperature(state, action: PayloadAction<number>) {
-      if (state.activeConversation) {
-        state.activeConversation.temperature = action.payload
+    updateModelSettings(state, action: PayloadAction<Partial<ModelSettings>>) {
+      const patch = action.payload
+      if (patch.webSearchEnabled !== undefined) {
+        state.webSearchEnabled = patch.webSearchEnabled
       }
-    },
-    updateEffort(state, action: PayloadAction<EffortLevel | null>) {
-      if (state.activeConversation) {
-        state.activeConversation.effort = action.payload
+      if (patch.webFetchEnabled !== undefined) {
+        state.webFetchEnabled = patch.webFetchEnabled
       }
-    },
-    updateMaxTokens(state, action: PayloadAction<number>) {
-      if (state.activeConversation) {
-        state.activeConversation.maxTokens = action.payload
+      if (patch.codeSandboxEnabled !== undefined) {
+        state.codeSandboxEnabled = patch.codeSandboxEnabled
       }
+      if (patch.artifactsEnabled !== undefined) {
+        state.artifactsEnabled = patch.artifactsEnabled
+      }
+      if (state.activeConversation)
+        Object.assign(state.activeConversation, patch)
     },
     updateMaxContextSnippets(state, action: PayloadAction<number>) {
       if (state.activeConversation) {
@@ -293,23 +344,6 @@ export const conversationSlice = createSlice({
         state.activeConversation.ragMode = action.payload
       }
     },
-    updateHistoryLimit(state, action: PayloadAction<number>) {
-      if (state.activeConversation) {
-        state.activeConversation.historyLimit = action.payload
-      }
-    },
-    updateWebSearchEnabled(state, action: PayloadAction<boolean>) {
-      state.webSearchEnabled = action.payload
-      if (state.activeConversation) {
-        state.activeConversation.webSearchEnabled = action.payload
-      }
-    },
-    updateWebFetchEnabled(state, action: PayloadAction<boolean>) {
-      state.webFetchEnabled = action.payload
-      if (state.activeConversation) {
-        state.activeConversation.webFetchEnabled = action.payload
-      }
-    },
     updateImageGenerationEnabled(state, action: PayloadAction<boolean>) {
       // Update global and conversation-level state
       state.imageGenerationEnabled = action.payload
@@ -317,19 +351,7 @@ export const conversationSlice = createSlice({
         state.activeConversation.imageGenerationEnabled = action.payload
       }
 
-      // Sync available models and auto-select appropriate model
-      syncModelsWithImageGenerationState(
-        state,
-        action.payload,
-        state.selectedModel
-      )
-    },
-    updateArtifactsEnabled(state, action: PayloadAction<boolean>) {
-      // Update global and conversation-level state
-      state.artifactsEnabled = action.payload
-      if (state.activeConversation) {
-        state.activeConversation.artifactsEnabled = action.payload
-      }
+      syncPickerEntriesWithMode(state, state.selectedModel)
     },
     updateSelectedMcpServers(state, action: PayloadAction<number[]>) {
       if (state.activeConversation) {
@@ -341,66 +363,10 @@ export const conversationSlice = createSlice({
         state.activeConversation.selectedDareToolSlugs = action.payload
       }
     },
-    updateSelectedAgent(
-      state,
-      action: PayloadAction<{
-        agentId: number | null
-        agentName: string | null
-      }>
-    ) {
-      if (state.activeConversation) {
-        state.activeConversation.selectedAgent = action.payload.agentId
-        state.activeConversation.selectedAgentName = action.payload.agentName
-      }
-    },
     /**
      * Apply all agent settings to the active conversation in a single action.
      * This consolidates multiple individual updates for better performance and cleaner code.
      */
-    applyAgentSettings(
-      state,
-      action: PayloadAction<{
-        agentId: number
-        agentName: string
-        // Agent.llm is a numeric FK to a real DB-backed LLM — agents can't
-        // route through LiteLLM today, so we just stringify the PK.
-        llm?: number | null
-        temperature: number
-        maxTokens: number
-        maxContextSnippets: number
-        documentSimilarityThreshold: number
-        enableWebSearch: boolean
-      }>
-    ) {
-      if (!state.activeConversation) return
-
-      const {
-        agentId,
-        agentName,
-        llm,
-        temperature,
-        maxTokens,
-        maxContextSnippets,
-        documentSimilarityThreshold,
-        enableWebSearch,
-      } = action.payload
-
-      // Update agent selection
-      state.activeConversation.selectedAgent = agentId
-      state.activeConversation.selectedAgentName = agentName
-
-      // Apply all settings atomically
-      if (llm != null) {
-        state.selectedModel = String(llm)
-      }
-      state.activeConversation.temperature = temperature
-      state.activeConversation.maxTokens = maxTokens
-      state.activeConversation.maxContextSnippets = maxContextSnippets
-      state.activeConversation.documentSimilarityThreshold =
-        documentSimilarityThreshold
-      state.webSearchEnabled = enableWebSearch
-      state.activeConversation.webSearchEnabled = enableWebSearch
-    },
     updateImageGenerationSettings(
       state,
       action: PayloadAction<ImageGenerationSettings>
@@ -414,12 +380,7 @@ export const conversationSlice = createSlice({
         state.activeConversation.audioTranscriptionEnabled = action.payload
       }
 
-      // Sync available models and auto-select appropriate model
-      syncModelsWithAudioTranscriptionState(
-        state,
-        action.payload,
-        state.selectedModel
-      )
+      syncPickerEntriesWithMode(state, state.selectedModel)
     },
     updateAudioTranscriptionSettings(
       state,
@@ -496,10 +457,11 @@ export const conversationSlice = createSlice({
       state.audioTranscriptionEnabled = false
       state.webSearchEnabled = false
       state.webFetchEnabled = false
+      state.codeSandboxEnabled = false
       state.artifactsEnabled = false
 
       // Reset to text models — no auto-select (conversationModel is undefined → null)
-      syncModelsWithImageGenerationState(state, false)
+      syncPickerEntriesWithMode(state)
     },
     updateConversationOrder(state, action: PayloadAction<string[]>) {
       const orderedConversations: Conversation[] = []
@@ -652,27 +614,21 @@ export const conversationSlice = createSlice({
         ) => {
           state.modelCatalogStatus = 'succeeded'
           state.loading = false
-          // Strip image-gen / audio-transcription models from the chat
-          // picker (they belong on dedicated toggles). LiteLLM entries
-          // already have those flags forced to false on the BE.
-          state.pickerEntries = action.payload.models.filter(
-            (m) => !m.isImageGenerator && !m.isAudioTranscriber
-          )
+          state.modelCatalog = action.payload.models
+          syncPickerEntriesWithMode(state, state.selectedModel)
           state.activeWalletMeta = action.payload.wallet
+          const chatModels = filterPickerEntriesByImageGeneration(
+            state.modelCatalog,
+            false
+          )
           const seated = state.ensemble.responderIds.map((id) =>
-            state.pickerEntries.some((entry) => entry.id === id)
+            chatModels.some((entry) => entry.id === id)
           )
           state.ensemble.responderIds = state.ensemble.responderIds.filter(
             (_, i) => seated[i]
           )
           state.ensemble.briefs.angles = state.ensemble.briefs.angles.filter(
             (_, i) => seated[i] ?? true
-          )
-          // Reconcile selectedModel: if the previously selected id is no
-          // longer in the wallet catalog, require a new explicit choice.
-          state.selectedModel = selectAppropriateModel(
-            state.selectedModel,
-            state.pickerEntries
           )
           const selectedEntry = state.pickerEntries.find(
             (entry) => entry.id === state.selectedModel
@@ -764,6 +720,61 @@ export const conversationSlice = createSlice({
       .addCase(updateConversation.rejected, (state, action) => {
         state.loading = false
         state.error = action.payload as string
+      })
+      .addCase(applyAgentToConversation.fulfilled, (state, action) => {
+        const { conversation, modelRef, files, libraries } = action.payload
+        const index = state.conversations.findIndex(
+          (conv) => conv.conversationId === conversation.conversationId
+        )
+        if (index !== -1) state.conversations[index] = conversation
+        if (
+          state.activeConversation?.conversationId !==
+          conversation.conversationId
+        ) {
+          return
+        }
+        setActiveConversation(state, conversation)
+        if (modelRef) selectModel(state, modelRef)
+        selectSources(
+          state,
+          files,
+          conversation.selectedFileIds ?? [],
+          conversation.selectedEmbeddingIds ?? []
+        )
+        selectLibraries(state, libraries, conversation.selectedLibraryIds ?? [])
+      })
+      .addCase(moveConversationsToProject.fulfilled, (state, action) => {
+        action.payload.moved.forEach((moved) => {
+          const index = state.conversations.findIndex(
+            (conv) => conv.conversationId === moved.conversationId
+          )
+          if (index !== -1) {
+            state.conversations[index] = moved
+          }
+          if (
+            state.activeConversation?.conversationId === moved.conversationId
+          ) {
+            state.activeConversation = moved
+          }
+        })
+      })
+      .addCase(deleteProject.fulfilled, (state, action) => {
+        const { projectId, deleteConversations } = action.payload
+        if (deleteConversations) {
+          state.conversations = state.conversations.filter(
+            (conv) => conv.project !== projectId
+          )
+          if (state.activeConversation?.project === projectId) {
+            state.activeConversation = null
+          }
+          return
+        }
+        state.conversations.forEach((conv) => {
+          if (conv.project === projectId) conv.project = null
+        })
+        if (state.activeConversation?.project === projectId) {
+          state.activeConversation.project = null
+        }
       })
       .addCase(updateMessageThunk.fulfilled, (state, action) => {
         const messageIndex = state.activeConversationMessages.findIndex(
@@ -859,6 +870,28 @@ export const conversationSlice = createSlice({
       )
       .addCase(getActiveModels.rejected, (_state, action) => {
         console.error('Failed to load active models:', action.payload)
+      })
+      .addCase(switchChatSourceMode.pending, (state, action) => {
+        const { fileIds, mode } = action.meta.arg
+        moveFilesToSourceMode(state, fileIds, mode)
+      })
+      .addCase(switchChatSourceMode.fulfilled, (state, action) => {
+        if (
+          state.activeConversation?.conversationId ===
+          action.payload.conversationId
+        ) {
+          state.activeConversation = action.payload
+        }
+      })
+      .addCase(switchChatSourceMode.rejected, (state, action) => {
+        const { fileIds, mode } = action.meta.arg
+        moveFilesToSourceMode(
+          state,
+          fileIds,
+          mode === ProjectSourceMode.FULL
+            ? ProjectSourceMode.SEARCH
+            : ProjectSourceMode.FULL
+        )
       })
       .addCase(updateConversationSelectedIds.pending, (state) => {
         state.loading = true
@@ -969,6 +1002,11 @@ export const conversationSlice = createSlice({
       })
       .addCase(fetchConversationMessages.fulfilled, (state, action) => {
         state.activeConversationMessages = action.payload
+        const pending = new Set(state.pendingActiveGenerationIds)
+        state.activeConversationMessages.forEach((message) => {
+          if (pending.has(String(message.id))) message.streaming = true
+        })
+        state.pendingActiveGenerationIds = []
       })
       // ─────────────────────────────────────────────────────────────────────
       // Socket.IO message handlers (from socketMiddleware)
@@ -1036,6 +1074,23 @@ export const conversationSlice = createSlice({
               ...state.activeConversationMessages[index],
               ...action.payload,
             }
+          }
+        }
+      )
+      // A turn still running server-side when the user re-opens its chat:
+      // persisted history only has the empty placeholder, so mark it live.
+      .addMatcher(
+        (action): action is { type: string; payload: { messageId: number } } =>
+          action.type === 'socket/generation_active',
+        (state, action) => {
+          const id = String(action.payload.messageId)
+          const message = state.activeConversationMessages.find(
+            (msg) => String(msg.id) === id
+          )
+          if (message) {
+            message.streaming = true
+          } else if (!state.pendingActiveGenerationIds.includes(id)) {
+            state.pendingActiveGenerationIds.push(id)
           }
         }
       )
@@ -1383,19 +1438,14 @@ export const {
   updateSelectedTags,
   updateSelectedFolders,
   updateSelectedLibraries,
+  setSourcePickerOpen,
   updateMemoryEnabled,
-  updateTemperature,
-  updateEffort,
-  updateMaxTokens,
-  updateHistoryLimit,
-  updateWebSearchEnabled,
-  updateWebFetchEnabled,
   updateImageGenerationEnabled,
   updateAudioTranscriptionEnabled,
-  updateArtifactsEnabled,
   updateImageGenerationSettings,
   updateAudioTranscriptionSettings,
   setIsTranscribingAudio,
+  updateModelSettings,
   updateMaxContextSnippets,
   updateDocumentSimilarityThreshold,
   updateRagMode,
@@ -1431,8 +1481,6 @@ export const {
   setImageGenerating,
   updateSelectedMcpServers,
   updateSelectedDareTools,
-  updateSelectedAgent,
-  applyAgentSettings,
   setActiveTab,
 } = conversationSlice.actions
 export default conversationSlice.reducer

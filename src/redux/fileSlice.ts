@@ -1,10 +1,9 @@
-import { createSlice, PayloadAction } from '@reduxjs/toolkit'
+import { createSelector, createSlice, PayloadAction } from '@reduxjs/toolkit'
 import {
   fetchFileViewerCapabilities,
   reprocessFile,
   getFiles,
-  deleteFile,
-  deleteMultipleFiles,
+  trashFiles,
   uploadNewFile,
   checkJobStatuses,
   getFolders,
@@ -18,13 +17,46 @@ import {
   getSharedFiles,
   importSharedFile,
   fetchVisionModels,
+  fetchEmbeddingModels,
   updateVisionModel,
   shareFileWithUser,
   togglePublicShare,
   startFileOcrRun,
+  bulkTagFiles,
+  bulkUntagFiles,
+  searchFileContents,
+  getDeletedFiles,
+  purgeDeletedFiles,
+  restoreDeletedFiles,
+  confirmedRestoreBeforeRefresh,
 } from './asyncThunks/file'
+import { removeTag } from './asyncThunks/tag'
 import { initialState } from './initialState/files'
-import { MediaTypeFilter, FileView } from './types/files'
+import { needsAttention } from '@/utils/files'
+import type { RootState } from './store'
+import {
+  ContentMatch,
+  DeletedFile,
+  MediaTypeFilter,
+  MyFile,
+  MyFolder,
+} from './types/files'
+
+/** Copy server tag lists onto the matching files in state. */
+const applyFileTags = (
+  files: MyFile[],
+  updates: { id: number; tags: number[] }[]
+) => {
+  const tagsById = new Map(updates.map((file) => [file.id, file.tags]))
+  for (const file of files) {
+    file.tags = tagsById.get(file.id) ?? file.tags
+  }
+}
+
+const withoutIds = (files: DeletedFile[], ids: number[]) => {
+  const gone = new Set(ids)
+  return files.filter((file) => !gone.has(file.id))
+}
 
 const fileSlice = createSlice({
   name: 'files',
@@ -62,15 +94,21 @@ const fileSlice = createSlice({
     setError: (state, action: PayloadAction<string>) => {
       state.error = action.payload
     },
-    toggleFolderExpansion: (state, action: PayloadAction<number>) => {
-      const folderId = action.payload
-      state.expandedFolders[folderId] = !state.expandedFolders[folderId]
-    },
+    // Narrowing the list clears the selection, so bulk actions never reach
+    // files the user can no longer see.
     setSearchQuery: (state, action: PayloadAction<string>) => {
+      if (state.searchQuery.trim() !== action.payload.trim()) {
+        state.contentSearchGeneration += 1
+        state.contentSearchRequestId = null
+        state.contentSearchStatus = 'idle'
+        state.contentSearch = { query: '', matches: [] }
+      }
       state.searchQuery = action.payload
+      state.selectedItems = []
     },
     setSelectedTags: (state, action: PayloadAction<number[]>) => {
       state.selectedTags = action.payload
+      state.selectedItems = []
     },
     addSelectedItem: (state, action: PayloadAction<number>) => {
       const itemId = action.payload
@@ -88,10 +126,6 @@ const fileSlice = createSlice({
     setSelectedItems: (state, action: PayloadAction<number[]>) => {
       state.selectedItems = action.payload
     },
-    setCurrentView: (state, action: PayloadAction<FileView>) => {
-      state.currentView = action.payload
-      state.selectedItems = []
-    },
     openMoveModal: (state) => {
       state.isMoveModalOpen = true
     },
@@ -100,9 +134,7 @@ const fileSlice = createSlice({
     },
     setMediaTypeFilter: (state, action: PayloadAction<MediaTypeFilter>) => {
       state.mediaTypeFilter = action.payload
-    },
-    setActiveTab: (state, action: PayloadAction<'my-files' | 'shared'>) => {
-      state.activeTab = action.payload
+      state.selectedItems = []
     },
     openShareModal: (
       state,
@@ -117,6 +149,35 @@ const fileSlice = createSlice({
     },
   },
   extraReducers: (builder) => {
+    builder
+      .addCase(getDeletedFiles.pending, (state) => {
+        state.deletedFilesStatus = 'loading'
+      })
+      .addCase(getDeletedFiles.fulfilled, (state, action) => {
+        state.deletedFilesStatus = 'succeeded'
+        state.deletedFiles = action.payload
+      })
+      .addCase(getDeletedFiles.rejected, (state) => {
+        state.deletedFilesStatus = 'failed'
+      })
+      .addCase(confirmedRestoreBeforeRefresh, (state) => {
+        state.folderMutationVersion += 1
+      })
+      .addCase(restoreDeletedFiles.pending, (state, action) => {
+        state.folderMutationRequests[action.meta.requestId] = true
+        state.folderMutationVersion += 1
+      })
+      .addCase(restoreDeletedFiles.rejected, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
+      })
+      .addCase(restoreDeletedFiles.fulfilled, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.deletedFiles = withoutIds(state.deletedFiles, action.payload)
+      })
+      .addCase(purgeDeletedFiles.fulfilled, (state, action) => {
+        state.deletedFiles = withoutIds(state.deletedFiles, action.payload)
+      })
     builder
       .addCase(reprocessFile.pending, (state, action) => {
         state.reprocessingRequests[action.meta.arg.fileId] = {
@@ -170,23 +231,49 @@ const fileSlice = createSlice({
         delete state.viewerCapabilities[action.meta.arg]
       })
     builder
-      .addCase(getFiles.pending, (state) => {
+      .addCase(getFiles.pending, (state, action) => {
+        state.filesRefreshFailed = false
+        state.getFilesRequestId = action.meta.requestId
+        state.getFilesLatestStartedRequestId = action.meta.requestId
+        state.getFilesStartedAtMutationVersion = state.fileMutationVersion
         state.loading = true
         state.error = null
       })
       .addCase(getFiles.fulfilled, (state, action) => {
+        if (state.getFilesRequestId !== action.meta.requestId) return
+        state.getFilesRequestId = null
         state.loading = false
+        if (
+          (action.payload.observedMutationVersion ??
+            state.getFilesStartedAtMutationVersion) !==
+          state.fileMutationVersion
+        ) {
+          state.filesRefreshFailed = true
+          return
+        }
+        state.getFilesAppliedRequestId = action.meta.requestId
+        state.getFilesAppliedAtMutationVersion = state.fileMutationVersion
         state.files = action.payload.results
+        state.filesHaveMorePages =
+          typeof action.payload.next === 'string' &&
+          action.payload.next.trim() !== ''
       })
       .addCase(getFiles.rejected, (state, action) => {
+        if (state.getFilesRequestId !== action.meta.requestId) return
+        state.getFilesRequestId = null
+        state.filesRefreshFailed = true
         state.loading = false
         state.error = action.payload as string
       })
-      .addCase(uploadNewFile.pending, (state) => {
+      .addCase(uploadNewFile.pending, (state, action) => {
+        state.folderMutationRequests[action.meta.requestId] = true
+        state.fileMutationVersion += 1
         state.loading = true
         state.error = null
       })
       .addCase(uploadNewFile.fulfilled, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.fileMutationVersion += 1
         state.loading = false
         state.files.push(...action.payload)
         action.payload.forEach((file) => {
@@ -197,6 +284,8 @@ const fileSlice = createSlice({
         })
       })
       .addCase(uploadNewFile.rejected, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.fileMutationVersion += 1
         state.loading = false
         state.error = (action.payload as string) || 'Failed to upload files'
       })
@@ -221,6 +310,22 @@ const fileSlice = createSlice({
         state.visionModels = action.payload
         state.visionModelsError = null
       })
+      .addCase(fetchEmbeddingModels.pending, (state, action) => {
+        state.embeddingModelsRequest = action.meta.requestId
+        state.embeddingModels = null
+        state.embeddingModelsError = null
+      })
+      .addCase(fetchEmbeddingModels.fulfilled, (state, action) => {
+        if (state.embeddingModelsRequest !== action.meta.requestId) return
+        state.embeddingModelsRequest = null
+        state.embeddingModels = action.payload
+      })
+      .addCase(fetchEmbeddingModels.rejected, (state, action) => {
+        if (state.embeddingModelsRequest !== action.meta.requestId) return
+        state.embeddingModelsRequest = null
+        state.embeddingModelsError =
+          (action.payload as string) || 'Could not load embedding models'
+      })
       .addCase(fetchVisionModels.rejected, (state, action) => {
         state.visionModelsError =
           (action.payload as string) || 'Could not load vision models'
@@ -228,11 +333,16 @@ const fileSlice = createSlice({
       .addCase(updateVisionModel.fulfilled, (state, action) => {
         state.visionModels = action.payload
       })
-      .addCase(uploadFolder.pending, (state) => {
+      .addCase(uploadFolder.pending, (state, action) => {
+        state.folderMutationRequests[action.meta.requestId] = true
+        state.folderMutationVersion += 1
         state.loading = true
         state.error = null
       })
       .addCase(uploadFolder.fulfilled, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
+        state.fileMutationVersion += 1
         state.loading = false
         state.folders.push(action.payload)
         action.payload.files.forEach((file) => {
@@ -244,34 +354,35 @@ const fileSlice = createSlice({
         })
       })
       .addCase(uploadFolder.rejected, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
+        state.fileMutationVersion += 1
         state.loading = false
 
         state.error = (action.payload as string) || 'Failed to upload folder'
       })
-      .addCase(deleteFile.pending, (state) => {
+      .addCase(trashFiles.pending, (state, action) => {
+        state.folderMutationRequests[action.meta.requestId] = true
+        state.folderMutationVersion += 1
         state.loading = true
         state.error = null
       })
-      .addCase(deleteFile.fulfilled, (state, action) => {
-        state.loading = false
-        state.files = state.files.filter((file) => file.id !== action.payload)
-      })
-      .addCase(deleteFile.rejected, (state, action) => {
-        state.loading = false
-        state.error = action.payload as string
-      })
-      .addCase(deleteMultipleFiles.pending, (state) => {
-        state.loading = true
-        state.error = null
-      })
-      .addCase(deleteMultipleFiles.fulfilled, (state, action) => {
+      .addCase(trashFiles.fulfilled, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
+        state.fileMutationVersion += 1
         state.loading = false
         state.files = state.files.filter(
           (file) => !action.payload.includes(file.id)
         )
-        state.selectedItems = []
+        state.selectedItems = state.selectedItems.filter(
+          (id) => !action.payload.includes(id)
+        )
       })
-      .addCase(deleteMultipleFiles.rejected, (state, action) => {
+      .addCase(trashFiles.rejected, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
+        state.fileMutationVersion += 1
         state.loading = false
         state.error = action.payload as string
       })
@@ -302,49 +413,84 @@ const fileSlice = createSlice({
         state.pollingLoading = false
         state.error = action.payload as string
       })
-      .addCase(getFolders.pending, (state) => {
+      .addCase(getFolders.pending, (state, action) => {
+        state.foldersRefreshFailed = false
+        state.getFoldersRequestId = action.meta.requestId
+        state.getFoldersLatestStartedRequestId = action.meta.requestId
+        state.getFoldersStartedAtMutationVersion = state.folderMutationVersion
         state.loading = true
         state.error = null
       })
       .addCase(getFolders.fulfilled, (state, action) => {
+        if (state.getFoldersRequestId !== action.meta.requestId) return
+        state.getFoldersRequestId = null
         state.loading = false
+        if (
+          (action.payload.observedMutationVersion ??
+            state.getFoldersStartedAtMutationVersion) !==
+          state.folderMutationVersion
+        ) {
+          state.foldersRefreshFailed = true
+          return
+        }
+        state.getFoldersAppliedRequestId = action.meta.requestId
+        state.getFoldersAppliedAtMutationVersion = state.folderMutationVersion
         state.folders = action.payload.results
       })
       .addCase(getFolders.rejected, (state, action) => {
+        if (state.getFoldersRequestId !== action.meta.requestId) return
+        state.getFoldersRequestId = null
+        state.foldersRefreshFailed = true
         state.loading = false
         state.error = action.payload as string
       })
-      .addCase(createFolder.pending, (state) => {
+      .addCase(createFolder.pending, (state, action) => {
+        state.folderMutationRequests[action.meta.requestId] = true
+        state.folderMutationVersion += 1
         state.loading = true
         state.error = null
       })
       .addCase(createFolder.fulfilled, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
         state.loading = false
         state.folders.push(action.payload)
       })
       .addCase(createFolder.rejected, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
         state.loading = false
         state.error = action.payload as string
       })
-      .addCase(deleteFolder.pending, (state) => {
+      .addCase(deleteFolder.pending, (state, action) => {
+        state.folderMutationRequests[action.meta.requestId] = true
+        state.folderMutationVersion += 1
         state.loading = true
         state.error = null
       })
       .addCase(deleteFolder.fulfilled, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
         state.loading = false
         state.folders = state.folders.filter(
           (folder) => folder.id !== action.payload
         )
       })
       .addCase(deleteFolder.rejected, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
         state.loading = false
         state.error = action.payload as string
       })
-      .addCase(updateFolder.pending, (state) => {
+      .addCase(updateFolder.pending, (state, action) => {
+        state.folderMutationRequests[action.meta.requestId] = true
+        state.folderMutationVersion += 1
         state.loading = true
         state.error = null
       })
       .addCase(updateFolder.fulfilled, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
         state.loading = false
         const updatedFolder = action.payload
         const index = state.folders.findIndex(
@@ -355,28 +501,44 @@ const fileSlice = createSlice({
         }
       })
       .addCase(updateFolder.rejected, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
         state.loading = false
         state.error = action.payload as string
       })
-      .addCase(moveFilesToFolder.pending, (state) => {
+      .addCase(moveFilesToFolder.pending, (state, action) => {
+        state.folderMutationRequests[action.meta.requestId] = true
+        state.folderMutationVersion += 1
         state.loading = true
         state.error = null
       })
-      .addCase(moveFilesToFolder.fulfilled, (state) => {
+      .addCase(moveFilesToFolder.fulfilled, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
+        state.fileMutationVersion += 1
         state.loading = false
       })
       .addCase(moveFilesToFolder.rejected, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
+        state.fileMutationVersion += 1
         state.loading = false
         state.error = action.payload as string
       })
-      .addCase(removeFileFromFolder.pending, (state) => {
+      .addCase(removeFileFromFolder.pending, (state, action) => {
+        state.folderMutationRequests[action.meta.requestId] = true
+        state.folderMutationVersion += 1
         state.loading = true
         state.error = null
       })
-      .addCase(removeFileFromFolder.fulfilled, (state) => {
+      .addCase(removeFileFromFolder.fulfilled, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
         state.loading = false
       })
       .addCase(removeFileFromFolder.rejected, (state, action) => {
+        delete state.folderMutationRequests[action.meta.requestId]
+        state.folderMutationVersion += 1
         state.loading = false
         state.error = action.payload as string
       })
@@ -452,6 +614,45 @@ const fileSlice = createSlice({
           state.files[index].isSharedByMe = true
         }
       })
+      .addCase(bulkTagFiles.fulfilled, (state, action) => {
+        applyFileTags(state.files, action.payload.files)
+      })
+      .addCase(bulkUntagFiles.fulfilled, (state, action) => {
+        applyFileTags(state.files, action.payload.files)
+      })
+      .addCase(removeTag.fulfilled, (state, action) => {
+        const { id } = action.payload
+        state.selectedTags = state.selectedTags.filter((tag) => tag !== id)
+        for (const file of state.files) {
+          file.tags = file.tags.filter((tag) => tag !== id)
+        }
+      })
+      .addCase(searchFileContents.pending, (state, action) => {
+        if (action.meta.arg !== state.searchQuery.trim()) return
+        state.contentSearchRequestId = action.meta.requestId
+        state.contentSearchStatus = 'loading'
+        state.contentSearch = { query: '', matches: [] }
+      })
+      .addCase(searchFileContents.fulfilled, (state, action) => {
+        if (
+          action.meta.arg !== state.searchQuery.trim() ||
+          action.meta.requestId !== state.contentSearchRequestId
+        )
+          return
+        state.contentSearchRequestId = null
+        state.contentSearchStatus = 'succeeded'
+        state.contentSearch = {
+          query: action.meta.arg,
+          matches: action.payload,
+        }
+      })
+      .addCase(searchFileContents.rejected, (state, action) => {
+        if (action.meta.requestId === state.contentSearchRequestId) {
+          state.contentSearchRequestId = null
+          state.contentSearchStatus = 'failed'
+          state.contentSearch = { query: '', matches: [] }
+        }
+      })
       .addCase(togglePublicShare.rejected, (state, action) => {
         state.loading = false
         state.error = action.payload as string
@@ -469,20 +670,72 @@ export const {
   closeModal,
   resetSelectedTags,
   setError,
-  toggleFolderExpansion,
   setSearchQuery,
   setSelectedTags,
   addSelectedItem,
   removeSelectedItem,
   clearSelectedItems,
   setSelectedItems,
-  setCurrentView,
   openMoveModal,
   closeMoveModal,
   setMediaTypeFilter,
-  setActiveTab,
   openShareModal,
   closeShareModal,
 } = fileSlice.actions
+
+const selectFiles = (state: RootState) => state.files.files
+const selectFolders = (state: RootState) => state.files.folders
+const selectUser = (state: RootState) => state.user.user
+
+/** The user's library: documents in their active vector store, plus media. */
+export const selectLibraryFiles = createSelector(
+  [selectFiles, selectUser],
+  (files, user) => {
+    if (!user) return []
+    // SyftBox files carry no vectorDbSource.
+    if (user.isSyftboxFileStorage) return files
+    if (user.vectorDb === undefined) return []
+    return files.filter(
+      (file) => file.isMedia || file.vectorDbSource === user.vectorDb
+    )
+  }
+)
+
+/** A file can sit in several folders. */
+export const selectFoldersByFileId = createSelector(
+  [selectFolders],
+  (folders) => {
+    const byFile = new Map<number, MyFolder[]>()
+    for (const folder of folders) {
+      for (const file of folder.files) {
+        byFile.set(file.id, [...(byFile.get(file.id) ?? []), folder])
+      }
+    }
+    return byFile
+  }
+)
+
+export const selectSourceCounts = createSelector(
+  [selectLibraryFiles, selectFoldersByFileId],
+  (files, foldersByFile) => ({
+    all: files.length,
+    unfiled: files.filter((file) => !foldersByFile.has(file.id)).length,
+    attention: files.filter(needsAttention).length,
+  })
+)
+
+/** Content-search matches by file id, empty until they answer the current search. */
+export const selectContentMatches = createSelector(
+  [
+    (state: RootState) => state.files.contentSearch,
+    (state: RootState) => state.files.searchQuery,
+  ],
+  (search, searchQuery) =>
+    new Map<number, ContentMatch>(
+      search.query === searchQuery.trim()
+        ? search.matches.map((match) => [match.fileId, match])
+        : []
+    )
+)
 
 export default fileSlice.reducer

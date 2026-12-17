@@ -24,10 +24,34 @@ interface Props {
   onClose: () => void
 }
 
+const reprocessingErrorMessage = (error: string) => {
+  switch (error) {
+    case "This document's saved SPIN connection is unavailable. Upload the original file again using your current SPIN connection.":
+      return "This document's saved SPIN connection is unavailable. Upload the original file again using your current SPIN connection."
+    case 'Only documents with a stored original can be reprocessed.':
+    case 'Advanced reprocessing is not yet available for SPIN-indexed documents. Your existing document and search index are unchanged. You can reprocess it using Basic or upload a new document.':
+    case 'That model is not available for vision in your active wallet.':
+    case 'Could not queue reprocessing. Please try again.':
+      return error
+    case 'This file already has processing in progress.':
+      return 'This file already has processing in progress.'
+    case 'This file has no failed image descriptions to retry.':
+      return 'This file has no failed image descriptions to retry.'
+    case 'Reprocess this older document with Advanced before retrying images.':
+      return 'Reprocess this older document with Advanced before retrying images.'
+    default:
+      return 'Could not start reprocessing. Try again or contact support.'
+  }
+}
+
 export default function FileReprocessingDialog({ file, onClose }: Props) {
   const dispatch = useAppDispatch()
+  const spinDocument =
+    !!file.embeddingModel && file.embeddingModel !== 'granite'
   const [mode, setMode] = useState(
-    file.processingMode ?? DocumentProcessingMode.Advanced
+    spinDocument
+      ? DocumentProcessingMode.Basic
+      : (file.processingMode ?? DocumentProcessingMode.Advanced)
   )
   const [modelIdentifier, setModelIdentifier] = useState('')
   const { visionModels, visionModelsError } = useAppSelector(
@@ -72,8 +96,10 @@ export default function FileReprocessingDialog({ file, onClose }: Props) {
         <DialogHeader>
           <DialogTitle>Reprocess document</DialogTitle>
           <DialogDescription>
-            Use the stored original of {file.name}. Its existing search index
-            stays available until a replacement is ready.
+            Use the stored original of {file.name}.{' '}
+            {file.spinIndexUnavailable
+              ? 'Its search index may be unavailable. Successful reprocessing may restore search.'
+              : 'Its existing search index stays available until a replacement is ready.'}
           </DialogDescription>
         </DialogHeader>
         <DocumentProcessingSelect
@@ -82,6 +108,14 @@ export default function FileReprocessingDialog({ file, onClose }: Props) {
           onChange={setMode}
           disabled={busy}
         />
+        {spinDocument && (
+          <p className='text-sm text-muted-foreground'>
+            This document will use its original SPIN search model (
+            {file.embeddingModel}) and your existing SPIN connection.
+            Reprocessing uses your SPIN allowance. Choose Basic to reprocess;
+            Advanced reprocessing is not available yet.
+          </p>
+        )}
         {(mode === DocumentProcessingMode.Advanced ||
           !!file.failedImageCount) && (
           <div className='space-y-2'>
@@ -102,7 +136,7 @@ export default function FileReprocessingDialog({ file, onClose }: Props) {
             </p>
             {visionModelsError ? (
               <div role='alert' className='text-sm text-destructive'>
-                {visionModelsError}
+                Could not load vision models. Try reloading or contact support.
                 <Button
                   variant='link'
                   disabled={busy}
@@ -145,7 +179,7 @@ export default function FileReprocessingDialog({ file, onClose }: Props) {
         )}
         {error && (
           <p role='alert' className='text-sm text-destructive'>
-            {error}
+            {reprocessingErrorMessage(error)}
           </p>
         )}
         <DialogFooter>
@@ -155,6 +189,7 @@ export default function FileReprocessingDialog({ file, onClose }: Props) {
           <Button
             disabled={
               busy ||
+              (spinDocument && mode === DocumentProcessingMode.Advanced) ||
               (mode === DocumentProcessingMode.Advanced &&
                 (!hasModel || !!visionModelsError))
             }

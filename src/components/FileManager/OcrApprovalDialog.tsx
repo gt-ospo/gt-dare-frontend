@@ -79,6 +79,15 @@ const OcrApprovalDialog = ({ file, onClose }: OcrApprovalDialogProps) => {
   if (!file || !plan) return null
 
   const isContinuation = plan.status === 'partial'
+  const usesNonDefaultSearchModel =
+    typeof file.embeddingModel === 'string' &&
+    file.embeddingModel !== '' &&
+    file.embeddingModel !== 'granite'
+  const reportsNoRemaining =
+    Number.isSafeInteger(plan.detectedPages) &&
+    Number.isSafeInteger(plan.processedPages) &&
+    plan.detectedPages >= 0 &&
+    plan.processedPages >= plan.detectedPages
   const remainingPages =
     plan.remainingPages ??
     Math.max(plan.detectedPages - (plan.processedPages ?? 0), 0)
@@ -166,6 +175,21 @@ const OcrApprovalDialog = ({ file, onClose }: OcrApprovalDialogProps) => {
             )}
           </div>
 
+          {usesNonDefaultSearchModel && (
+            <p className='text-sm text-muted-foreground'>
+              Documents using a non-default search model may not be able to
+              start or continue transcription if they already have a search
+              index. If this restriction applies, the document and its index
+              stay unchanged.
+            </p>
+          )}
+          {reportsNoRemaining && (
+            <p role='status' className='text-sm text-muted-foreground'>
+              The current details show no remaining pages. Refresh Sources to
+              check the latest status before continuing.
+            </p>
+          )}
+
           <div className='space-y-2'>
             <label
               htmlFor='ocr-page-limit'
@@ -237,7 +261,11 @@ const OcrApprovalDialog = ({ file, onClose }: OcrApprovalDialogProps) => {
             </p>
           )}
 
-          {error && <p className='text-sm text-destructive'>{error}</p>}
+          {error && (
+            <p role='alert' className='text-sm text-destructive'>
+              {error}
+            </p>
+          )}
         </div>
 
         <DialogFooter className='gap-2 sm:gap-0'>

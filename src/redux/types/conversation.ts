@@ -55,6 +55,7 @@ export interface Conversation {
   historyLimit: number
   webSearchEnabled?: boolean
   webFetchEnabled?: boolean
+  codeSandboxEnabled?: boolean
   imageGenerationEnabled?: boolean
   audioTranscriptionEnabled?: boolean
   artifactsEnabled?: boolean
@@ -62,6 +63,9 @@ export interface Conversation {
   // Conversation persists the *real* LLM FK only — LiteLLM-routed models are
   // never persisted at conversation level (they're per-message audit fields).
   selectedModel?: number | null
+  /** Picker id to preselect, derived from the last answer. Covers LiteLLM
+   *  models (`litellm:<key>:<model>`), which `selectedModel` cannot. */
+  selectedModelRef?: string | null
   selectedMediaIds?: number[]
   prompt?: Prompt | null
   promptId?: number | null
@@ -77,6 +81,7 @@ export interface Conversation {
   feedbackLastPromptMessageCount?: number // Message # when last shown
   feedbackLastPromptTimestamp?: string // When last shown (ISO datetime string)
   isFavorite?: boolean
+  project: number | null // Personal project the conversation is filed under
   // Sharing fields
   isPublished?: boolean
   publishedAt?: string | null
@@ -86,6 +91,10 @@ export interface Conversation {
   ownerEmail?: string | null
   ownerUserId?: number | null // Owner's user ID for shared conversations (to fetch their files)
   fileOwnerId?: number | null // Original file owner's user ID for forked conversations
+}
+
+export interface CreateConversationRequest {
+  project?: number
 }
 
 export interface MemoryContextItem {
@@ -297,7 +306,8 @@ export interface ContextTraceStage {
   turns?: number
   limit?: number | null
   /** Files read in full. */
-  files?: { name: string; chars: number }[]
+  /** Sandbox files are copied into the code sandbox, so they carry no chars. */
+  files?: { name: string; chars?: number; sandbox?: boolean }[]
   /** Retrieval: settings used and the per-source pipeline traces. */
   mode?: string
   threshold?: number
@@ -493,7 +503,6 @@ export interface GeneratedTranscription {
 export interface MessageProps {
   message: Message
   onEditMessage?: (id: string, content: string) => void
-  onContentRendered?: () => void
   shouldShowAutoFeedback?: boolean
 }
 
@@ -542,10 +551,24 @@ export interface PickerModel {
   defaultAdaptiveThinkingEnabled: boolean
   isImageGenerator?: boolean
   isAudioTranscriber?: boolean
+  /** LiteLLM entries only: whether this gateway model can search the web. */
+  supportsWebSearch?: boolean
   inputTokenRatePerMillion: number | null
   outputTokenRatePerMillion: number | null
   tier: string | null
   reasoningLevel: ReasoningLevel
+}
+
+/** Per-chat model settings, shared by the chat panel and the agent editor. */
+export interface ModelSettings {
+  webSearchEnabled: boolean
+  webFetchEnabled: boolean
+  codeSandboxEnabled: boolean
+  artifactsEnabled: boolean
+  effort: EffortLevel | null
+  temperature: number
+  maxTokens: number
+  historyLimit: number
 }
 
 export interface WalletMeta {
@@ -619,6 +642,8 @@ export interface ConversationState {
   error: string | null
   searchQuery: string
   activeConversationMessages: Message[]
+  // Running turns announced by the socket before REST history loaded them.
+  pendingActiveGenerationIds: string[]
   // Opaque dispatch id from the picker — echoed back to the BE on send.
   selectedModel: string | null
   // Multi-model composition from the picker. Inactive until depth leaves
@@ -627,6 +652,8 @@ export interface ConversationState {
   // Picker catalog (uniform flat shape) plus the wallet metadata block for
   // capability toggles.
   pickerEntries: PickerModel[]
+  // Unfiltered wallet catalog; pickerEntries is derived from it per mode.
+  modelCatalog: PickerModel[]
   activeWalletMeta: WalletMeta | null
   selectedFiles: MyFile[]
   selectedEmbeddings: MyFile[]
@@ -634,6 +661,7 @@ export interface ConversationState {
   selectedTags: Tag[]
   selectedFolders: MyFolder[]
   selectedLibraries: SharedLibrary[]
+  sourcePickerOpen: boolean
   memoryEnabled: boolean
   selectedConversations: string[]
   referencedConversations: Conversation[]
@@ -653,6 +681,7 @@ export interface ConversationState {
   attachedImages: AttachedImage[]
   webSearchEnabled: boolean
   webFetchEnabled: boolean
+  codeSandboxEnabled: boolean
   imageGenerationEnabled: boolean
   audioTranscriptionEnabled: boolean
   artifactsEnabled: boolean
@@ -718,6 +747,11 @@ export interface SortableConversationItemProps {
   onFavoriteClick?: (conversation: Conversation) => void
   onSharingClick?: (conversation: Conversation) => void
   onForkClick?: (conversation: Conversation) => void
+  onMoveToProject?: (
+    conversation: Conversation,
+    projectId: number | null
+  ) => void
+  onCreateProjectFor?: (conversation: Conversation) => void
   onEditChange: (e: React.ChangeEvent<HTMLInputElement>) => void
   onEditBlur: () => void
   onEditKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void

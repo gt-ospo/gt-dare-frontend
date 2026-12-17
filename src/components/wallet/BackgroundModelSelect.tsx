@@ -74,6 +74,9 @@ export const BackgroundModelSelect: React.FC<BackgroundModelSelectProps> = ({
         className='flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm'
       >
         <option value=''>Use the DARE default</option>
+        {value && !models.includes(value) && (
+          <option value={value}>{value} — not in the available list</option>
+        )}
         {models.map((model) => (
           <option key={model} value={model}>
             {model}

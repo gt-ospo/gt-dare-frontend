@@ -6,6 +6,15 @@
  */
 
 import { createSlice, createAction } from '@reduxjs/toolkit'
+import { SenderType } from '@/utils/constants/conversation'
+import {
+  CHAT_VALIDATION_ERROR,
+  SOCKET_REGENERATE,
+  SOCKET_SEND_MESSAGE,
+  SOCKET_UNSUBSCRIBE,
+  type socketSendMessage,
+  type socketUnsubscribe,
+} from '../middleware/socketMiddleware'
 import type { Artifact, ArtifactType, ArtifactStatus } from '../types/artifact'
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -16,15 +25,36 @@ export interface SocketState {
   connected: boolean
   subscribedConversations: string[]
   error: string | null
-  creditError: CreditError | null
+  billingError: BillingError | null
+  chatSend: {
+    conversationId: string
+    status: 'pending' | 'rejected' | 'dismissed'
+  } | null
 }
 
-export interface CreditError {
-  type: string
-  message: string
-  currentBalance: string
-  requiredAmount: string
+export enum BillingErrorCode {
+  INSUFFICIENT_CREDITS = 'insufficient_credits',
+  INSUFFICIENT_BALANCE = 'insufficient_balance',
+  SPEND_LIMIT_REACHED = 'spend_limit_reached',
 }
+
+/** A chat send the backend refused for billing reasons. */
+export interface BillingError {
+  code: BillingErrorCode
+  message: string
+}
+
+/** Wire shape of a chat `error` event (WebSocketResponseService.format_error). */
+interface SocketErrorEvent {
+  type: 'error'
+  errorCode: string
+  errorMessage?: string
+}
+
+const BILLING_ERROR_CODES = new Set<string>(Object.values(BillingErrorCode))
+
+const isBillingErrorCode = (code: string): code is BillingErrorCode =>
+  BILLING_ERROR_CODES.has(code)
 
 export interface RawArtifact {
   id: number | string
@@ -74,7 +104,8 @@ const initialState: SocketState = {
   connected: false,
   subscribedConversations: [],
   error: null,
-  creditError: null,
+  billingError: null,
+  chatSend: null,
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -88,8 +119,12 @@ export const socketSlice = createSlice({
     clearError: (state) => {
       state.error = null
     },
-    clearCreditError: (state) => {
-      state.creditError = null
+    dismissSendWarning: (state) => {
+      if (state.chatSend?.status === 'rejected')
+        state.chatSend.status = 'dismissed'
+    },
+    clearBillingError: (state) => {
+      state.billingError = null
     },
   },
   extraReducers: (builder) => {
@@ -100,6 +135,7 @@ export const socketSlice = createSlice({
       })
       .addCase(socketDisconnected, (state, action) => {
         state.connected = false
+        state.chatSend = null
         if (action.payload?.reason) {
           state.error = `Disconnected: ${action.payload.reason}`
         }
@@ -118,41 +154,71 @@ export const socketSlice = createSlice({
           (id) => id !== action.payload.conversationId
         )
       })
+      .addCase(
+        SOCKET_SEND_MESSAGE,
+        (state, action: ReturnType<typeof socketSendMessage>) => {
+          if (state.connected) {
+            state.chatSend = {
+              conversationId: action.payload.conversationId,
+              status: 'pending',
+            }
+          }
+        }
+      )
+      .addCase(
+        SOCKET_UNSUBSCRIBE,
+        (state, action: ReturnType<typeof socketUnsubscribe>) => {
+          if (state.chatSend?.conversationId === action.payload.conversationId)
+            state.chatSend = null
+        }
+      )
+      .addCase(SOCKET_REGENERATE, (state) => {
+        state.chatSend = null
+      })
       .addCase(socketSendError, (state, action) => {
+        state.chatSend = null
         state.error = action.payload.error || 'Failed to send message'
       })
       .addCase(socketSubscribeError, (state, action) => {
         state.error = action.payload.error || 'Failed to subscribe'
       })
-      // Handle credit errors from socket messages
-      .addMatcher(
+      .addCase(
+        'socket/message',
         (
-          action
-        ): action is {
-          type: string
-          payload: {
-            error: string
-            message: string
-            current_balance: string
-            required_amount: string
+          state,
+          action: {
+            type: 'socket/message'
+            payload: { senderType: SenderType }
           }
-        } =>
-          action.type === 'socket/error' &&
-          (action.payload?.error === 'insufficient_balance' ||
-            action.payload?.error === 'insufficient_credits'),
+        ) => {
+          if (action.payload.senderType === SenderType.PLAYER)
+            state.chatSend = null
+        }
+      )
+      .addMatcher(
+        (action): action is { type: string; payload: SocketErrorEvent } =>
+          action.type === 'socket/error',
         (state, action) => {
-          state.creditError = {
-            type: action.payload.error,
-            message: action.payload.message,
-            currentBalance: action.payload.current_balance,
-            requiredAmount: action.payload.required_amount,
+          const { errorCode, errorMessage } = action.payload
+          if (errorCode === CHAT_VALIDATION_ERROR) {
+            if (state.chatSend?.status === 'pending')
+              state.chatSend.status = 'rejected'
+            return
+          }
+          state.chatSend = null
+          if (
+            isBillingErrorCode(errorCode) &&
+            typeof errorMessage === 'string'
+          ) {
+            state.billingError = { code: errorCode, message: errorMessage }
           }
         }
       )
   },
 })
 
-export const { clearError, clearCreditError } = socketSlice.actions
+export const { clearError, clearBillingError, dismissSendWarning } =
+  socketSlice.actions
 export default socketSlice.reducer
 
 // ════════════════════════════════════════════════════════════════════════════

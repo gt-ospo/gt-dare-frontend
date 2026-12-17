@@ -14,6 +14,7 @@ interface BaseRequestParams {
   params?: Record<string, unknown>
   includeAuthToken?: boolean
   responseType?: 'json' | 'blob'
+  statusMessages?: Record<number, string>
 }
 
 interface BlobResponse {
@@ -37,6 +38,7 @@ export async function baseRequest<T>({
   params,
   includeAuthToken = true,
   responseType = 'json',
+  statusMessages,
 }: BaseRequestParams): Promise<T | BlobResponse> {
   const axiosOptions: AxiosRequestConfig = {
     url: `${BASE_URL}/${url}`,
@@ -96,7 +98,10 @@ export async function baseRequest<T>({
       }
     }
 
-    const errorMessage = getErrorMessage(error)
+    const status =
+      error instanceof AxiosError ? error.response?.status : undefined
+    const errorMessage =
+      (status && statusMessages?.[status]) || getErrorMessage(error)
     throw new Error(errorMessage)
   }
 }

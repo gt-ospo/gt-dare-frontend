@@ -1,0 +1,148 @@
+/**
+ * Zod schemas for the platform assistant: REST thread payload and the
+ * `assistant` socket event (one event, discriminated by `type`).
+ */
+
+import { z } from 'zod'
+import {
+  AgentModelRole,
+  AssistantMessageStatus,
+  AssistantRole,
+  AssistantStepStatus,
+  ProposalActionStatus,
+  ProposalActionType,
+  ProposalStatus,
+} from '@/utils/constants/assistant'
+
+export const ProposalActionSchema = z.object({
+  id: z.string(),
+  type: z.enum(ProposalActionType),
+  name: z.string(),
+  isNew: z.boolean(),
+  description: z.string(),
+  files: z.array(z.object({ id: z.number(), name: z.string() })),
+  conversations: z.array(z.object({ id: z.string(), title: z.string() })),
+  /** create_agent only: the models offered; the user picks one on apply. */
+  agent: z
+    .object({
+      /** One of the user's prompts Ask DARE found for the task, if any. */
+      prompt: z
+        .object({ id: z.number(), title: z.string(), why: z.string() })
+        .nullable(),
+      options: z.array(
+        z.object({
+          modelRef: z.string(),
+          modelName: z.string(),
+          role: z.enum(AgentModelRole).nullable(),
+          /** Why this model suits the user's task, in Ask DARE's words. */
+          why: z.string(),
+          inputUsdPerMillionTokens: z.string().nullable(),
+          outputUsdPerMillionTokens: z.string().nullable(),
+        })
+      ),
+      enableWebSearch: z.boolean(),
+      webSearchWhy: z.string(),
+      selectedModelRef: z.string().nullable(),
+    })
+    .nullable(),
+  status: z.enum(ProposalActionStatus),
+  notes: z.array(z.string()),
+})
+
+export const AssistantProposalSchema = z.object({
+  id: z.number(),
+  status: z.enum(ProposalStatus),
+  summary: z.string(),
+  actions: z.array(ProposalActionSchema),
+})
+
+export const AssistantMessageSchema = z.object({
+  id: z.number(),
+  role: z.enum(AssistantRole),
+  content: z.string(),
+  status: z.enum(AssistantMessageStatus),
+  toolCalls: z.array(
+    z.object({
+      name: z.string(),
+      status: z.enum([
+        AssistantStepStatus.COMPLETED,
+        AssistantStepStatus.FAILED,
+      ]),
+      arguments: z.record(z.string(), z.unknown()),
+      round: z.number(),
+    })
+  ),
+  proposals: z.array(AssistantProposalSchema),
+  createdAt: z.string(),
+})
+
+export const AssistantUsageSchema = z.object({
+  usedToday: z.number(),
+  dailyLimit: z.number(),
+})
+
+export const AssistantThreadSchema = z.object({
+  id: z.number(),
+  messages: z.array(AssistantMessageSchema),
+  usage: AssistantUsageSchema,
+})
+
+/** One past conversation in the history menu. */
+export const AssistantThreadSummarySchema = z.object({
+  id: z.number(),
+  title: z.string().nullable(),
+  lastMessageAt: z.string(),
+  isOpen: z.boolean(),
+})
+
+export type AssistantThreadSummary = z.infer<
+  typeof AssistantThreadSummarySchema
+>
+
+export const AssistantEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('assistant_turn_started'),
+    question: AssistantMessageSchema,
+    reply: AssistantMessageSchema,
+  }),
+  z.object({
+    type: z.literal('assistant_stream'),
+    messageId: z.number(),
+    content: z.string(),
+  }),
+  z.object({
+    type: z.literal('tool_call_pending'),
+    toolCallId: z.string(),
+    toolName: z.string(),
+  }),
+  z.object({
+    type: z.literal('tool_call_executing'),
+    toolCallId: z.string(),
+    toolName: z.string(),
+    arguments: z.record(z.string(), z.unknown()),
+  }),
+  z.object({
+    type: z.literal('tool_call_result'),
+    toolCallId: z.string(),
+    toolName: z.string(),
+    status: z.enum([AssistantStepStatus.COMPLETED, AssistantStepStatus.FAILED]),
+  }),
+  z.object({
+    type: z.literal('assistant_message'),
+    message: AssistantMessageSchema,
+  }),
+  z.object({
+    type: z.literal('assistant_error'),
+    code: z.string(),
+    message: z.string(),
+  }),
+])
+
+export type AssistantMessage = z.infer<typeof AssistantMessageSchema>
+export type AssistantUsage = z.infer<typeof AssistantUsageSchema>
+export type AssistantThread = z.infer<typeof AssistantThreadSchema>
+export type AssistantEvent = z.infer<typeof AssistantEventSchema>
+export type AssistantToolCall = AssistantMessage['toolCalls'][number]
+export type AssistantProposal = z.infer<typeof AssistantProposalSchema>
+export type ProposalAction = z.infer<typeof ProposalActionSchema>
+export type ProposedAgent = NonNullable<ProposalAction['agent']>

@@ -1,6 +1,7 @@
 import {
   Conversation,
   ConversationSummaryResponse,
+  CreateConversationRequest,
   ConversationResponse,
   ConversationSortOrder,
   LLMModel,
@@ -19,10 +20,22 @@ export const getConversationsAPI = async (): Promise<ConversationResponse> => {
   })
 }
 
-export const createConversationAPI = async () => {
+export const getProjectConversationsAPI = async (
+  projectId: number
+): Promise<ConversationResponse> =>
+  baseRequest<ConversationResponse>({
+    url: 'api/conversations/',
+    method: METHOD.GET,
+    params: { project: projectId },
+  })
+
+export const createConversationAPI = async (
+  request: CreateConversationRequest
+) => {
   return await baseRequest<Conversation>({
     url: 'api/conversations/',
     method: METHOD.POST,
+    data: request,
   })
 }
 
@@ -43,6 +56,18 @@ export const updateConversationAPI = async (
     url: `api/conversations/${conversationId}/`,
     method: METHOD.PATCH,
     data: updates,
+  })
+}
+
+/** Give the chat an agent's whole setup, or detach it with `null`. */
+export const applyAgentAPI = async (
+  conversationId: string,
+  agentId: number | null
+): Promise<Conversation> => {
+  return await baseRequest<Conversation>({
+    url: `api/conversations/${conversationId}/apply-agent/`,
+    method: METHOD.POST,
+    data: { agent: agentId },
   })
 }
 

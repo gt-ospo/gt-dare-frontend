@@ -7,7 +7,7 @@ import { Button } from '../ui/button'
 import { Card } from '../ui/card'
 import { changePassword } from '@/redux/asyncThunks/user'
 import { FormikHelpers, useFormik } from 'formik'
-import { changePasswordValidationSchema } from '@/pages/ProfileScreen/validation'
+import { changePasswordValidationSchema } from './changePasswordValidation'
 import { ChangePasswordValues } from '@/redux/types/user'
 
 export const ChangePasswordForm: React.FC = () => {
@@ -140,7 +140,7 @@ export const ChangePasswordForm: React.FC = () => {
 
           {success && (
             <div className='mt-2'>
-              <p className='text-xs font-medium text-green-500'>
+              <p className='text-xs font-medium text-primary'>
                 Password changed successfully!
               </p>
             </div>

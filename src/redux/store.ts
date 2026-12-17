@@ -1,6 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import * as Sentry from '@sentry/react'
 import userReducer from './userSlice'
+import accessRequestReducer from './accessRequestSlice'
 import fileReducer from './fileSlice'
 import conversationReducer from './conversationSlice'
 import promptReducer from './promptSlice'
@@ -25,8 +26,13 @@ import conversationTourReducer from './conversationTourSlice'
 import featureFlagsReducer from './featureFlagsSlice'
 import researchReducer from './researchSlice'
 import libraryReducer from './librarySlice'
+import projectReducer from './projectSlice'
+import assistantReducer from './assistantSlice'
+import releaseNotesReducer from './releaseNotesSlice'
 import { socketMiddleware } from './middleware/socketMiddleware'
 import { workflowSocketMiddleware } from './middleware/workflowSocketMiddleware'
+import { createBillingRefreshMiddleware } from './middleware/billingRefreshMiddleware'
+import { assistantSocketMiddleware } from './middleware/assistantSocketMiddleware'
 import ensembleReducer from './ensembleSlice'
 import { saveDraftsToLocalStorage } from '../utils/draftStorage'
 import { debugLog, setDebugLogsAccessor } from '@/utils/debugLogger'
@@ -36,6 +42,7 @@ const sentryReduxEnhancer = Sentry.createReduxEnhancer({})
 export const store = configureStore({
   reducer: {
     user: userReducer,
+    accessRequest: accessRequestReducer,
     files: fileReducer,
     conversation: conversationReducer,
     prompt: promptReducer,
@@ -60,7 +67,10 @@ export const store = configureStore({
     featureFlags: featureFlagsReducer,
     research: researchReducer,
     library: libraryReducer,
+    project: projectReducer,
     ensemble: ensembleReducer,
+    assistant: assistantReducer,
+    releaseNotes: releaseNotesReducer,
   },
   middleware: (getDefaultMiddleware) => {
     // Draft persistence middleware
@@ -93,7 +103,11 @@ export const store = configureStore({
     }).concat(draftPersistenceMiddleware)
 
     debugLog('🔌 Socket.IO middleware registered')
-    return middlewares.concat(socketMiddleware).concat(workflowSocketMiddleware)
+    return middlewares
+      .concat(createBillingRefreshMiddleware())
+      .concat(socketMiddleware)
+      .concat(workflowSocketMiddleware)
+      .concat(assistantSocketMiddleware)
   },
   enhancers: (getDefaultEnhancers) =>
     getDefaultEnhancers().concat(sentryReduxEnhancer),

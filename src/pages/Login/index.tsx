@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import AuthCard from '../../components/Auth/AuthCard'
 import AuthFormFooter from '../../components/Auth/AuthFormFooter'
+import ResendVerificationNotice from '../../components/Auth/ResendVerificationNotice'
 import {
   LoginFormValues,
   loginInitialValues,
@@ -8,7 +9,6 @@ import {
 } from './validation'
 import { useDispatch } from 'react-redux'
 import { AppDispatch } from '../../redux/store'
-import { toggleMode } from '../../redux/themeSlice'
 import { useNavigate } from 'react-router-dom'
 import {
   getUserData,
@@ -17,15 +17,24 @@ import {
 } from '../../redux/asyncThunks/user'
 import { resetError } from '../../redux/userSlice'
 import { useAppSelector } from '../../redux/hooks'
-import { Button } from '../../components/ui/button'
-import { Moon, Sun } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
+import GTLoginLayout from '@/components/Auth/GTLoginLayout'
+import { EmailVerificationSentResponse } from '@/redux/types/auth'
 
 const LoginScreen: React.FC = () => {
   const navigate = useNavigate()
   const dispatch = useDispatch<AppDispatch>()
   const { user } = useAppSelector((state) => state.user)
-  const [resendSuccess, setResendSuccess] = useState(false)
+  const [resendResult, setResendResult] =
+    useState<EmailVerificationSentResponse | null>(null)
+  const resendAttempt = useRef(0)
+
+  useEffect(
+    () => () => {
+      resendAttempt.current += 1
+    },
+    []
+  )
 
   useEffect(() => {
     dispatch(resetError())
@@ -76,6 +85,8 @@ const LoginScreen: React.FC = () => {
   }, [user, navigate])
 
   const handleSubmit = async (values: LoginFormValues) => {
+    resendAttempt.current += 1
+    setResendResult(null)
     try {
       await dispatch(userLogin(values)).unwrap()
       await dispatch(getUserData()).unwrap()
@@ -84,20 +95,28 @@ const LoginScreen: React.FC = () => {
     }
   }
 
-  const handleResendVerification = async (values: LoginFormValues) => {
-    try {
-      const resultAction = await dispatch(resendVerification(values))
-      if (resendVerification.rejected.match(resultAction)) {
-        return
-      }
-      setResendSuccess(true)
-    } catch (error) {
-      console.error('Failed to resend verification email:', error)
+  const handleFieldChange = (fieldName: string) => {
+    if (fieldName === 'email') {
+      resendAttempt.current += 1
+      setResendResult(null)
     }
   }
 
-  const toggleTheme = () => {
-    dispatch(toggleMode())
+  const handleResendVerification = async (values: LoginFormValues) => {
+    const attempt = ++resendAttempt.current
+    setResendResult(null)
+    try {
+      const resultAction = await dispatch(resendVerification(values))
+      if (
+        attempt !== resendAttempt.current ||
+        resendVerification.rejected.match(resultAction)
+      ) {
+        return
+      }
+      setResendResult(resultAction.payload)
+    } catch (error) {
+      console.error('Failed to resend verification email:', error)
+    }
   }
 
   const formikConfig = {
@@ -112,20 +131,15 @@ const LoginScreen: React.FC = () => {
   ]
 
   return (
-    <>
-      <div className='fixed top-6 right-6 z-10'>
-        <Button variant='outline' size='icon' onClick={toggleTheme}>
-          <Sun className='h-[1.2rem] w-[1.2rem] scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90' />
-          <Moon className='absolute h-[1.2rem] w-[1.2rem] scale-0 rotate-90 transition-all dark:scale-100 dark:rotate-0' />
-          <span className='sr-only'>Toggle theme</span>
-        </Button>
-      </div>
+    <GTLoginLayout>
       <AuthCard<LoginFormValues>
-        title='Welcome to the Dietrich Analysis Research Education (DARE) Platform'
+        title='Sign in'
+        embedded
         inputs={inputs}
         formikConfig={formikConfig}
         buttonText='Sign In'
         showForgotPassword
+        onFieldChange={handleFieldChange}
         onResendVerification={handleResendVerification}
         footer={
           <>
@@ -135,15 +149,11 @@ const LoginScreen: React.FC = () => {
               routeText='Sign up'
             />
 
-            {resendSuccess && (
-              <div className='mt-3 w-max rounded-md bg-green-500 px-4 py-2 text-xs font-medium text-white shadow-xs'>
-                Verification email resent successfully. Please check your inbox.
-              </div>
-            )}
+            {resendResult && <ResendVerificationNotice result={resendResult} />}
           </>
         }
       />
-    </>
+    </GTLoginLayout>
   )
 }
 
