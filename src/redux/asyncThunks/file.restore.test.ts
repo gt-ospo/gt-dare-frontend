@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configureStore } from '@reduxjs/toolkit'
 import type { DeletedFile } from '@/redux/types/files'
 
@@ -23,11 +23,15 @@ const makeStore = () => {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers()
   request.mockReset()
+})
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('restoring deleted sources', () => {
-  it('does not report all restored or start refreshes after a partial response', async () => {
+  it('keeps rows after a partial response until the deferred refresh', async () => {
     request.mockResolvedValue({ restored: 1 })
     const store = makeStore()
     const result = await store.dispatch(restoreDeletedFiles([1, 2]))
@@ -36,6 +40,14 @@ describe('restoring deleted sources', () => {
       1, 2,
     ])
     expect(request).toHaveBeenCalledTimes(1)
+    request.mockResolvedValue({ results: [] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'api/files/' })
+    )
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'api/folders/' })
+    )
   })
 
   it('keeps rows when a response is lost', async () => {
@@ -47,6 +59,14 @@ describe('restoring deleted sources', () => {
       1, 2,
     ])
     expect(request).toHaveBeenCalledTimes(1)
+    request.mockResolvedValue({ results: [] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'api/files/' })
+    )
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'api/folders/' })
+    )
   })
 
   it('compares distinct IDs and retains the confirmed success refreshes', async () => {
@@ -61,6 +81,7 @@ describe('restoring deleted sources', () => {
     expect(store.getState().files.deletedFiles.map((file) => file.id)).toEqual([
       2,
     ])
+    await vi.advanceTimersByTimeAsync(100)
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'api/files/' })
     )

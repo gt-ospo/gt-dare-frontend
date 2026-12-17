@@ -19,7 +19,13 @@ it('explains fixed new-document search and existing SPIN documents', () => {
       />
     </StaticRouter>
   )
-  expect(html).toContain('New documents processed for search in GT-DARE use IBM Granite')
+  expect(html).toContain('src="/manual-assets/spin-home.jpg"')
+  expect(html).toContain(
+    'alt="SPIN home page with Your Keys in the top navigation."'
+  )
+  expect(html).toContain(
+    'New documents processed for search in GT-DARE use IBM Granite'
+  )
   expect(html).toContain('original personal SPIN connection')
   expect(html).toContain('choose Basic for a SPIN document')
   expect(html).toContain('upload the original file again')

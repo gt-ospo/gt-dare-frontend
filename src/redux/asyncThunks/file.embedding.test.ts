@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configureStore } from '@reduxjs/toolkit'
+import reducer from '@/redux/fileSlice'
 import { uploadNewFile } from './file'
 import { uploadFileAPI } from '../../api/files'
 
 vi.mock('../../api/files', () => ({ uploadFileAPI: vi.fn() }))
 
-const store = configureStore({ reducer: (state = {}) => state })
+const store = configureStore({ reducer: { files: reducer } })
 const upload = vi.mocked(uploadFileAPI)
 const files = Array.from(
   { length: 6 },
@@ -13,8 +14,14 @@ const files = Array.from(
 )
 
 beforeEach(() => {
+  vi.useFakeTimers()
   upload.mockReset()
   upload.mockResolvedValue([])
+})
+
+afterEach(async () => {
+  await vi.advanceTimersByTimeAsync(0)
+  vi.useRealTimers()
 })
 
 describe('document embedding upload', () => {
