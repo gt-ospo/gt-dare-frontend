@@ -298,6 +298,7 @@ export type MediaTypeFilter =
 export type SourceLocation =
   | { kind: 'home' }
   | { kind: 'all' }
+  | { kind: 'tagged' }
   | { kind: 'unfiled' }
   | { kind: 'attention' }
   | { kind: 'libraries' }

@@ -37,6 +37,7 @@ import type { RootState } from './store'
 import {
   ContentMatch,
   DeletedFile,
+  FileState,
   MediaTypeFilter,
   MyFile,
   MyFolder,
@@ -56,6 +57,17 @@ const applyFileTags = (
 const withoutIds = (files: DeletedFile[], ids: number[]) => {
   const gone = new Set(ids)
   return files.filter((file) => !gone.has(file.id))
+}
+
+const updateSearchQuery = (state: FileState, query: string) => {
+  if (state.searchQuery.trim() !== query.trim()) {
+    state.contentSearchGeneration += 1
+    state.contentSearchRequestId = null
+    state.contentSearchStatus = 'idle'
+    state.contentSearch = { query: '', matches: [] }
+  }
+  state.searchQuery = query
+  state.selectedItems = []
 }
 
 const fileSlice = createSlice({
@@ -97,14 +109,16 @@ const fileSlice = createSlice({
     // Narrowing the list clears the selection, so bulk actions never reach
     // files the user can no longer see.
     setSearchQuery: (state, action: PayloadAction<string>) => {
-      if (state.searchQuery.trim() !== action.payload.trim()) {
-        state.contentSearchGeneration += 1
-        state.contentSearchRequestId = null
-        state.contentSearchStatus = 'idle'
-        state.contentSearch = { query: '', matches: [] }
-      }
-      state.searchQuery = action.payload
-      state.selectedItems = []
+      updateSearchQuery(state, action.payload)
+    },
+    resetSourceView: (state) => {
+      updateSearchQuery(state, '')
+      state.selectedTags = []
+      state.mediaTypeFilter = 'all'
+    },
+    retainListedSelection: (state, action: PayloadAction<number[]>) => {
+      const listed = new Set(action.payload)
+      state.selectedItems = state.selectedItems.filter((id) => listed.has(id))
     },
     setSelectedTags: (state, action: PayloadAction<number[]>) => {
       state.selectedTags = action.payload
@@ -671,6 +685,8 @@ export const {
   resetSelectedTags,
   setError,
   setSearchQuery,
+  resetSourceView,
+  retainListedSelection,
   setSelectedTags,
   addSelectedItem,
   removeSelectedItem,
@@ -719,6 +735,7 @@ export const selectSourceCounts = createSelector(
   [selectLibraryFiles, selectFoldersByFileId],
   (files, foldersByFile) => ({
     all: files.length,
+    tagged: files.filter((file) => file.tags.length > 0).length,
     unfiled: files.filter((file) => !foldersByFile.has(file.id)).length,
     attention: files.filter(needsAttention).length,
   })
