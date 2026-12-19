@@ -45,6 +45,12 @@ Next: [Choose a model and manage conversation context](/help/user-guide/conversa
 | [Help & support](/help) | Read model information and find other support resources. |
 | [Settings](/settings) | Change appearance, message font size, password and account data settings. |
 
+### Use Dashboard shortcuts
+
+Choose **AI Messages**, **Conversations** or **Messages** to open your conversations. **Prompts** opens your saved prompt templates. **Files** opens all sources and **Tagged Files** lists files with one or more tags. Both file shortcuts clear previous filters and selections.
+
+Choose **Input Tokens**, **Output Tokens** or **Total Tokens** to see usage by model. **Wallet Balance** opens Cost Tracking. Select an information icon for an explanation without leaving the Dashboard.
+
 ### Use the header and sidebar
 
 The GT OSPO / DARE logo opens the dashboard. The wallet control shows the selected wallet and balance. The bell opens notifications, the theme button switches appearance, and the avatar opens the account menu.
@@ -122,6 +128,8 @@ Next: [Add document context](/help/user-guide/sources-and-documents) or [select 
 5. Wait for processing to finish. Check the document's status and any error before using it in a conversation.
 
 Wait for **Processed** in the file's **Status** column before selecting it in a conversation. **Failed** means processing did not finish. Check the displayed guidance or contact support. **Needs OCR** means scanned pages need text recognition; inspect the file's actions for **Review transcription** or **Continue transcription** when offered. Review the model, page count and estimate before starting that work. Advanced processing, transcription and retries can consume credit.
+
+If you open a preview during processing, wait for processing to finish. Choose **Try Again** if the preview fails to load. For a processing failure, check **Metadata** for details.
 
 ### Organize and inspect your files
 
@@ -277,7 +285,7 @@ Prepare two saved prompts first:
 Then:
 
 1. Open [**Workflows**](/workflows) and choose **Create Workflow**.
-2. Add **Start** from **Components** if one is not already present. Select it, enter a **Title**, and set **Execution Mode** to **Sequential**.
+2. Add **Start** from **Components** if one is not already present. Select it, enter a **Title**, and set **Execution Mode** to **Sequential**. You can edit the title or description and select **Save** with the Start panel open.
 3. Add a **Step**, connect it after Start, and select it. Set **Prompt** to `Extract facts`, choose an **LLM Model**, and paste the workshop-note text into **Text Input (Optional)**.
 4. Add a second **Step** and connect it after the extraction step. Set its **Prompt** to `Check totals`, choose an **LLM Model**, and leave **Pass Previous Step Context** enabled.
 5. Review the node connections and required fields. Choose **Save**. Saving requires at least one Step; a successful save opens the edit page.
@@ -304,7 +312,7 @@ The builder is full screen. Use **Back to Workflows** to return to the list.
 
 ### Keep a reusable workflow
 
-Give the workflow a title and description that state its input and expected result. In the workflow list, its actions include **Clone** for a separate version and **Export JSON** for a downloaded definition. JSON export is not a report of the model's answers or a copy of uploaded source files. Check the definition's selected prompts, models and documents before reusing it.
+Give the workflow a title and description that state its input and expected result. In the workflow list, its actions include **Clone** for a separate version and **Export JSON** to request a copy of the definition. Look for the filename shown in the dialog in your browser’s downloads. JSON export is not a report of the model's answers or a copy of uploaded source files. Check the definition's selected prompts, models and documents before reusing it.
 
 **Sharing** is available only when enabled. Review its recipients and visibility before confirming a share; a local clone or downloaded file does not itself share the workflow through DARE.
 
@@ -318,6 +326,8 @@ The **DARE Wallet** records allocated usage credit. Its displayed dollar balance
 2. Open [**Cost Tracking**](/billing/) and inspect the transaction history.
 3. After one small conversation, find its usage entry. Review the model, input/output tokens and recorded amount.
 4. For an individual response, check the cost beneath it in the conversation or open its information panel.
+
+On narrow screens, each transaction groups its model, token counts and cost. Use the filters above the list to switch between payment sources.
 
 Balances show two decimal places. Small charges can reduce your credit even when the displayed balance looks unchanged. When a response cost is shown, it uses four decimal places; smaller positive costs appear as less than $0.0001. Check Cost Tracking for usage and tokens; displayed amounts are rounded. If an expected entry does not appear, contact GT-OSPO.
 
