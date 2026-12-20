@@ -265,6 +265,7 @@ const SourceList = ({
         fileId={dialogFile?.id ?? null}
         fileName={dialogFile?.name ?? ''}
         fileType={dialogFile?.fileType ?? ''}
+        fileStatus={dialogFile?.status}
       />
       <FileTagModal
         isOpen={dialog?.action === 'tag' && !!dialogFile}
