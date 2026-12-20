@@ -4,12 +4,11 @@ import type { RootState } from '@/redux/store'
 import { FeedbackWidget } from '@/components/Feedback'
 import Dashboard from '../pages/Dashboard'
 import Files from '../pages/Files'
-import VerifyCodeScreen from '../pages/VerifyCode'
 import LoginScreen from '../pages/Login'
-import UserGuide from '../pages/UserGuide'
 import WorkshopVideos from '../pages/UserGuide/WorkshopVideos'
 import Training from '../pages/Training'
 import AccessHelp from '../pages/AccessHelp'
+import SsoCallbackScreen from '../pages/SsoCallback'
 import ForgotScreen from '../pages/ForgotPassword'
 import RequestAccessScreen from '../pages/RequestAccess'
 import SignupPendingScreen from '../pages/SignupPending'
@@ -20,6 +19,7 @@ import EmailConfirmationScreen from '../pages/EmailConfirmation'
 import RouteListener from './RouteListener'
 import ProtectedRoute from './ProtectedRoute'
 import Help from '../pages/Help'
+import UserGuide from '../pages/UserGuide'
 import AccountSection from '@/pages/Settings/AccountSection'
 import ChatSection from '@/pages/Settings/ChatSection'
 import BackgroundModelsSection from '@/pages/Settings/BackgroundModelsSection'
@@ -31,7 +31,7 @@ import VerifyEmailScreen from '@/components/Auth/VerifyEmail.tsx'
 import Workflows from '@/pages/Workflows/index.tsx'
 import WorkflowEditPage from '@/pages/Workflows/WorkflowEditPage.tsx'
 import BillingScreen from '@/pages/Billing/index.tsx'
-import GroupWalletManager from '@/pages/GroupWalletManager/index.tsx'
+import MyGroups from '@/pages/MyGroups/index.tsx'
 import OnboardingScreen from '@/pages/Onboarding/index.tsx'
 import WorkflowCreatePage from '@/pages/Workflows/WorkflowCreatePage.tsx'
 import Templates from '@/pages/Templates'
@@ -41,6 +41,7 @@ import LegacyRouteRedirect from './LegacyRouteRedirect'
 import {
   AGENT_TEMPLATES_PATH,
   MEMORY_PATH,
+  MY_GROUPS_PATH,
   PROMPT_TEMPLATES_PATH,
   SETTINGS_PATH,
   TEMPLATES_PATH,
@@ -54,6 +55,8 @@ import MCPExecutionHistory from '@/pages/MCP/MCPExecutionHistory.tsx'
 import MCPConnectionResult from '@/pages/MCP/MCPConnectionResult.tsx'
 import MemoryScreen from '@/pages/Memory'
 import ProjectsPage from '@/pages/Projects'
+import KnowledgeGraphsPage from '@/pages/KnowledgeGraph'
+import KnowledgeGraphDetail from '@/pages/KnowledgeGraph/GraphDetail'
 import ProjectDetail from '@/pages/Projects/ProjectDetail'
 import LandingPage from '../pages/Landing/LandingPage'
 import AboutPage from '../pages/About/AboutPage'
@@ -63,23 +66,27 @@ import RunDetailPage from '../pages/Research/RunDetailPage'
 import CreateProject from '../pages/Research/CreateProject'
 import { useFeatureFlag } from '@/hooks/useFeatureFlag'
 import { useCanAccessResearch } from '@/hooks/useCanAccessResearch'
+import { selectIsAssessmentLocked } from '@/redux/assessmentSlice'
 
 const AppRoutes = () => {
   const { isAuthenticated } = useSelector((state: RootState) => state.user)
   const enableMcp = useFeatureFlag('enableMcp')
   const enableMemory = useFeatureFlag('enableMemory')
+  const enableRag = useFeatureFlag('enableRag', true)
   const canAccessResearch = useCanAccessResearch()
+  const assessmentLocked = useSelector(selectIsAssessmentLocked)
 
   return (
     <BrowserRouter>
       <RouteListener>
-        {isAuthenticated && <FeedbackWidget />}
+        {isAuthenticated && !assessmentLocked && <FeedbackWidget />}
         <Routes>
           <Route path='/login' element={<LoginScreen />} />
           <Route path='/access-help' element={<AccessHelp />} />
           <Route path='/training/videos' element={<WorkshopVideos />} />
           <Route path='/training' element={<Training />} />
           <Route path='/user-guide' element={<AccessHelp />} />
+          <Route path='/sso/callback' element={<SsoCallbackScreen />} />
           <Route path='/request-access' element={<RequestAccessScreen />} />
           <Route path='/signup-pending' element={<SignupPendingScreen />} />
           <Route path='/register' element={<RegistrationScreen />} />
@@ -89,7 +96,6 @@ const AppRoutes = () => {
             path='/forgot-password-success'
             element={<ForgotPasswordSuccess />}
           />
-          <Route path='/verify-code' element={<VerifyCodeScreen />} />
           <Route
             path='/password-reset/confirm/:uid/:token'
             element={<ResetPasswordScreen />}
@@ -198,7 +204,19 @@ const AppRoutes = () => {
             <Route path='/projects' element={<ProjectsPage />} />
             <Route path='/projects/:projectId' element={<ProjectDetail />} />
             <Route path='/dashboard' element={<Dashboard />} />
-            <Route path='/files' element={<Files />} />
+            {enableRag && (
+              <>
+                <Route path='/files' element={<Files />} />
+                <Route
+                  path='/knowledge-graphs'
+                  element={<KnowledgeGraphsPage />}
+                />
+                <Route
+                  path='/knowledge-graphs/:graphId'
+                  element={<KnowledgeGraphDetail />}
+                />
+              </>
+            )}
             <Route
               path={TEMPLATES_PATH}
               element={<Navigate to={PROMPT_TEMPLATES_PATH} replace />}
@@ -262,7 +280,12 @@ const AppRoutes = () => {
               element={<LegacyRouteRedirect to={MEMORY_PATH} />}
             />
             <Route path='/billing/' element={<BillingScreen />} />
-            <Route path='/group-wallet' element={<GroupWalletManager />} />
+            <Route path={MY_GROUPS_PATH} element={<MyGroups />} />
+            {/* The page's address before it covered more than the wallet. */}
+            <Route
+              path='/group-wallet'
+              element={<Navigate to={MY_GROUPS_PATH} replace />}
+            />
           </Route>
           <Route path='/models/:slug' element={<ModelCards />} />
           <Route path='*' element={<div>404 - Page Not Found</div>} />

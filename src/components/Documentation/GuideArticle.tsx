@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { ChevronDown } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { Link, useLocation } from 'react-router-dom'
+import { Markdown } from '@/components/Markdown/Markdown'
 import { Button } from '@/components/ui/button'
+import { extractTextFromChildren } from '@/utils/textUtils'
 
 const headingId = (heading: string) =>
   heading
@@ -110,8 +110,8 @@ const GuideArticle = ({
         <article
           className={`prose ${inWorkspace ? 'max-w-[90ch] prose-h1:mb-8 prose-h1:border-b prose-h1:border-border prose-h1:pb-6 prose-h3:mt-8 prose-h3:border-l-2 prose-h3:border-dare prose-h3:pl-4 prose-p:max-w-[90ch] prose-ol:max-w-[90ch] prose-ul:max-w-[90ch] prose-table:my-4' : 'max-w-[75ch]'} min-w-0 [overflow-wrap:anywhere] break-words text-foreground prose-headings:tracking-tight prose-headings:text-foreground prose-h1:text-2xl prose-h1:leading-tight prose-h1:font-semibold sm:prose-h1:text-4xl prose-h2:text-2xl prose-h2:leading-snug prose-h3:text-xl prose-p:leading-relaxed prose-p:text-foreground prose-a:text-primary prose-blockquote:rounded-r-xl prose-blockquote:border-dare prose-blockquote:bg-dare/5 prose-blockquote:px-5 prose-blockquote:py-1 prose-blockquote:font-normal prose-blockquote:text-foreground prose-blockquote:not-italic prose-strong:text-foreground prose-code:rounded prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:before:content-none prose-code:after:content-none prose-pre:border prose-pre:border-border prose-pre:bg-muted prose-pre:text-foreground prose-li:marker:text-muted-foreground prose-th:bg-muted prose-th:p-3 prose-th:text-foreground prose-td:px-3 prose-td:py-3 prose-td:text-foreground`}
         >
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
+          <Markdown
+            content={markdown}
             components={{
               a: ({ href, children }) =>
                 href?.startsWith('/') && !href.startsWith('//') ? (
@@ -120,9 +120,20 @@ const GuideArticle = ({
                   <a href={href}>{children}</a>
                 ),
               h2: ({ children }) => (
-                <h2 id={headingId(String(children))} className='scroll-mt-6'>
+                <h2
+                  id={headingId(extractTextFromChildren(children))}
+                  className='scroll-mt-6'
+                >
                   {children}
                 </h2>
+              ),
+              h3: ({ children }) => (
+                <h3
+                  id={headingId(extractTextFromChildren(children))}
+                  className='scroll-mt-6'
+                >
+                  {children}
+                </h3>
               ),
               table: ({ children }) => (
                 <div className='my-5 overflow-x-auto rounded-xl border border-border [&_table]:my-0'>
@@ -130,9 +141,7 @@ const GuideArticle = ({
                 </div>
               ),
             }}
-          >
-            {markdown}
-          </ReactMarkdown>
+          />
         </article>
       </div>
     </div>

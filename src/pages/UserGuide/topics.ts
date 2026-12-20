@@ -9,9 +9,35 @@ import {
   Wallet,
   Settings,
   LifeBuoy,
+  Network,
+  ClipboardCheck,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import manual from '../../../docs/gt-user-guide.md?raw'
+
+export const MANUAL_GROUPS = [
+  { id: 'start', label: '01 / Get oriented', title: 'Conversations & sources' },
+  {
+    id: 'build',
+    label: '02 / Build on your work',
+    title: 'Prompts, agents & workflows',
+  },
+  {
+    id: 'manage',
+    label: '03 / Manage your workspace',
+    title: 'Usage & support',
+  },
+] as const
+export type ManualGroupId = (typeof MANUAL_GROUPS)[number]['id']
+export interface ManualTopic {
+  id: string
+  title: string
+  summary: string
+  icon: LucideIcon
+  group?: ManualGroupId
+  order: number
+  markdown: string
+}
 
 const metadata: Record<string, { icon: LucideIcon; summary: string }> = {
   'Your first conversation': {
@@ -63,7 +89,7 @@ const metadata: Record<string, { icon: LucideIcon; summary: string }> = {
   },
 }
 
-export const manualTopics = manual
+const gtTopics: ManualTopic[] = manual
   .split(/^## /m)
   .slice(1)
   .flatMap((block) => {
@@ -83,3 +109,53 @@ export const manualTopics = manual
       },
     ]
   })
+  .map(
+    (topic, index): ManualTopic => ({
+      ...topic,
+      order: index + 1,
+      group:
+        index > 0 && index < 4
+          ? 'start'
+          : index < 7 && index > 0
+            ? 'build'
+            : index >= 7
+              ? 'manage'
+              : undefined,
+    })
+  )
+
+// GT's instructions remain authoritative for shared topics. CMU's new
+// standalone topics are added without replacing the GT access/SPIN guidance.
+const additionalTopics = import.meta.glob<string>(
+  '../../../docs/user-guide/*.md',
+  {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }
+)
+const extraMetadata: Record<
+  string,
+  { icon: LucideIcon; group: ManualGroupId; order: number }
+> = {
+  projects: { icon: BookOpen, group: 'build', order: 6.5 },
+  'knowledge-graphs': { icon: Network, group: 'start', order: 4.5 },
+  assessments: { icon: ClipboardCheck, group: 'manage', order: 8.5 },
+}
+const extraTopics: ManualTopic[] = Object.entries(additionalTopics).flatMap(
+  ([path, raw]) => {
+    const id = path.slice(path.lastIndexOf('/') + 1, -'.md'.length)
+    const details = extraMetadata[id]
+    const header = raw.match(/^---\n([\s\S]*?)\n---\n/)
+    const title = header?.[1].match(/^title:\s*(.+)$/m)?.[1]
+    const summary = header?.[1].match(/^summary:\s*(.+)$/m)?.[1]
+    if (!details || !header || !title || !summary) return []
+    return [
+      { id, title, summary, markdown: raw.slice(header[0].length), ...details },
+    ]
+  }
+)
+
+export const manualTopics = [...gtTopics, ...extraTopics].sort(
+  (a, b) => a.order - b.order
+)

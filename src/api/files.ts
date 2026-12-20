@@ -313,20 +313,6 @@ export const updateFileTagsAPI = async (
   })
 }
 
-export const uploadFolderAPI = async (data: FormData): Promise<MyFolder> => {
-  return await baseRequest<MyFolder>({
-    url: 'api/folders/',
-    method: METHOD.POST,
-    data,
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
-    statusMessages: {
-      413: 'This folder is too large to upload at once. Try fewer files, or upload files separately and move them into a folder.',
-    },
-  })
-}
-
 export const getSharedFilesAPI = async (): Promise<{ results: MyFile[] }> => {
   return await baseRequest<{ results: MyFile[] }>({
     url: 'api/files/shared/',
@@ -442,4 +428,19 @@ export const fetchFileBlobAPI = async (
     url: `api/files/${fileId}/view/`,
     method: METHOD.GET,
     responseType: 'blob',
+  })
+
+export interface ProviderTokens {
+  provider: string
+  model: string
+  tokens: number
+  estimated: boolean
+}
+
+export const getFileTokensAPI = async (
+  fileId: number
+): Promise<ProviderTokens[]> =>
+  baseRequest<ProviderTokens[]>({
+    url: `api/files/${fileId}/tokens/`,
+    method: METHOD.GET,
   })

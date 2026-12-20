@@ -23,14 +23,18 @@ interface SocketActionWithPayload {
 }
 import { io, Socket } from 'socket.io-client'
 import { config } from '@/config/environment'
+import { socketAuth } from '@/utils/authTokens'
 import { SOCKET_RECONNECT_POLICY } from '@/config/socket'
 import { debugLog } from '@/utils/debugLogger'
-import { SenderType } from '@/utils/constants/conversation'
-import { getWallets } from '@/redux/asyncThunks/billing'
+import { fetchConversationMessages } from '@/redux/asyncThunks/conversation'
+import type { RootState } from '@/redux/store'
 import {
   captureSocketFailure,
+  captureSocketStillDown,
+  closeCodeOf,
   recordSocketLifecycle,
 } from '@/utils/socketObservability'
+import { reconnectOnWake } from '@/utils/socketWake'
 
 // ════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -102,12 +106,6 @@ export interface SocketMessage {
   [key: string]: unknown
 }
 
-/** The completed AI reply; the backend sends it only after the turn is billed. */
-export const isFinalAiMessage = (data: SocketMessage): boolean =>
-  data.type === 'message' &&
-  data.streaming === false &&
-  data.senderType !== SenderType.PLAYER
-
 // ════════════════════════════════════════════════════════════════════════════
 // ACTION TYPES
 // ════════════════════════════════════════════════════════════════════════════
@@ -128,9 +126,8 @@ export const SOCKET_STOP_GENERATION = 'socket/stopGeneration'
 // ACTION CREATORS
 // ════════════════════════════════════════════════════════════════════════════
 
-export const socketConnect = (jwtToken: string) => ({
+export const socketConnect = () => ({
   type: SOCKET_CONNECT as typeof SOCKET_CONNECT,
-  payload: { jwtToken },
 })
 
 export const socketDisconnect = () => ({
@@ -243,6 +240,7 @@ type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
  */
 export function createSocketMiddleware(): Middleware<StopDispatch> {
   let socket: TypedSocket | null = null
+  let stopReconnectOnWake: (() => void) | null = null
   const subscriptions = new Set<string>()
 
   return (store) => (next) => (action: unknown) => {
@@ -255,8 +253,6 @@ export function createSocketMiddleware(): Middleware<StopDispatch> {
       // ─────────────────────────────────────────────────────────────────────
 
       case SOCKET_CONNECT: {
-        const { jwtToken } = typedAction.payload as { jwtToken: string }
-
         // Already connected or connecting - don't create another socket
         if (socket) {
           debugLog('🔌 Socket already exists, skipping connection')
@@ -270,13 +266,14 @@ export function createSocketMiddleware(): Middleware<StopDispatch> {
         // Create socket connecting to /chat namespace
         socket = io(socketUrl, {
           path: '/socket.io/',
-          auth: { token: jwtToken },
+          auth: socketAuth,
           transports: ['websocket', 'polling'],
+          multiplex: false,
           reconnection: true,
-          reconnectionAttempts: SOCKET_RECONNECT_POLICY.maxAttempts,
           reconnectionDelay: SOCKET_RECONNECT_POLICY.initialDelayMs,
           reconnectionDelayMax: SOCKET_RECONNECT_POLICY.maxDelayMs,
         }) as TypedSocket
+        stopReconnectOnWake = reconnectOnWake(socket)
 
         // Connection events
         socket.on('connect', () => {
@@ -290,20 +287,32 @@ export function createSocketMiddleware(): Middleware<StopDispatch> {
           )
           dispatch({ type: 'websocket/connected' })
 
-          // Re-subscribe after reconnect
+          const activeId = (store.getState() as RootState).conversation
+            .activeConversation?.conversationId
           subscriptions.forEach((convId) => {
-            socket?.emit(
-              'subscribe_conversation',
-              { conversationId: convId },
-              () => {}
-            )
+            const subscribe = () =>
+              socket?.emit(
+                'subscribe_conversation',
+                { conversationId: convId },
+                () => {}
+              )
+            if (convId !== activeId) return subscribe()
+            // A reply may have finished while offline, and that final event
+            // is gone. Reload first; subscribing then re-marks running ones.
+            void (dispatch as ThunkDispatch<unknown, unknown, UnknownAction>)(
+              fetchConversationMessages(convId)
+            ).finally(subscribe)
           })
         })
 
-        socket.on('disconnect', (reason) => {
+        socket.on('disconnect', (reason, details) => {
           debugLog('🔌 Socket.IO disconnected:', reason)
           const active = socket?.active ?? false
-          recordSocketLifecycle('chat', 'disconnected', { reason, active })
+          recordSocketLifecycle('chat', 'disconnected', {
+            reason,
+            active,
+            closeCode: closeCodeOf(details),
+          })
           dispatch({ type: 'websocket/disconnected', payload: { reason } })
 
           // A server-forced namespace disconnect disables Socket.IO's normal
@@ -322,10 +331,15 @@ export function createSocketMiddleware(): Middleware<StopDispatch> {
 
         socket.on('connect_error', (error) => {
           console.error('🔌 Socket.IO error:', error.message)
-          captureSocketFailure('chat', 'connect', error, {
+          const context = {
             active: socket?.active,
+            error: error.message,
             transport: socket?.io.engine?.transport.name,
-          })
+          }
+          recordSocketLifecycle('chat', 'connect_error', context)
+          // Inactive means the server refused the handshake and no retry follows.
+          if (!socket?.active)
+            captureSocketFailure('chat', 'connect', error, context)
           dispatch({
             type: 'websocket/error',
             payload: { error: error.message },
@@ -336,28 +350,12 @@ export function createSocketMiddleware(): Middleware<StopDispatch> {
           recordSocketLifecycle('chat', 'reconnect_attempt', {
             attempt,
           })
+          captureSocketStillDown('chat', attempt)
         })
 
         socket.io.on('reconnect_error', (error) => {
-          captureSocketFailure('chat', 'reconnect', error, {
-            active: socket?.active,
-          })
-        })
-
-        socket.io.on('reconnect_failed', () => {
-          const error = new Error(
-            `Chat socket could not reconnect after ${SOCKET_RECONNECT_POLICY.maxAttempts} attempts`
-          )
-          recordSocketLifecycle('chat', 'reconnect_exhausted', {
-            attempt: SOCKET_RECONNECT_POLICY.maxAttempts,
-          })
-          captureSocketFailure('chat', 'reconnect_exhausted', error, {
-            active: socket?.active,
-            attempt: SOCKET_RECONNECT_POLICY.maxAttempts,
-          })
-          dispatch({
-            type: 'websocket/error',
-            payload: { error: error.message },
+          recordSocketLifecycle('chat', 'reconnect_error', {
+            error: error.message,
           })
         })
 
@@ -376,18 +374,14 @@ export function createSocketMiddleware(): Middleware<StopDispatch> {
             return
           }
           dispatch({ type: `socket/${data.type}`, payload: data })
-          // Refresh the header balance so it tracks spend without a reload.
-          if (isFinalAiMessage(data)) {
-            void (dispatch as ThunkDispatch<unknown, unknown, UnknownAction>)(
-              getWallets()
-            )
-          }
         })
 
         break
       }
 
       case SOCKET_DISCONNECT: {
+        stopReconnectOnWake?.()
+        stopReconnectOnWake = null
         if (socket) {
           socket.disconnect()
           socket = null
@@ -571,6 +565,7 @@ export function createSocketMiddleware(): Middleware<StopDispatch> {
         break
       }
 
+      // Resolves to why the stop was not applied, or null once it was.
       case SOCKET_STOP_GENERATION: {
         const activeSocket = socket
         if (!activeSocket?.connected) {

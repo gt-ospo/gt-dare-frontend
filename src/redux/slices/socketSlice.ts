@@ -25,22 +25,25 @@ export interface SocketState {
   connected: boolean
   subscribedConversations: string[]
   error: string | null
-  billingError: BillingError | null
   chatSend: {
     conversationId: string
     status: 'pending' | 'rejected' | 'dismissed'
   } | null
+  sendRefusal: SendRefusal | null
 }
 
-export enum BillingErrorCode {
+export enum SendRefusalCode {
   INSUFFICIENT_CREDITS = 'insufficient_credits',
   INSUFFICIENT_BALANCE = 'insufficient_balance',
   SPEND_LIMIT_REACHED = 'spend_limit_reached',
+  PROVIDER_NOT_CONFIGURED = 'provider_not_configured',
+  ASSESSMENT_LOCKED = 'assessment_locked',
+  ASSESSMENT_ENDED = 'assessment_ended',
 }
 
-/** A chat send the backend refused for billing reasons. */
-export interface BillingError {
-  code: BillingErrorCode
+/** A chat send the backend refused, with a reason the user can act on. */
+export interface SendRefusal {
+  code: SendRefusalCode
   message: string
 }
 
@@ -51,10 +54,10 @@ interface SocketErrorEvent {
   errorMessage?: string
 }
 
-const BILLING_ERROR_CODES = new Set<string>(Object.values(BillingErrorCode))
+const SEND_REFUSAL_CODES = new Set<string>(Object.values(SendRefusalCode))
 
-const isBillingErrorCode = (code: string): code is BillingErrorCode =>
-  BILLING_ERROR_CODES.has(code)
+const isSendRefusalCode = (code: string): code is SendRefusalCode =>
+  SEND_REFUSAL_CODES.has(code)
 
 export interface RawArtifact {
   id: number | string
@@ -104,8 +107,8 @@ const initialState: SocketState = {
   connected: false,
   subscribedConversations: [],
   error: null,
-  billingError: null,
   chatSend: null,
+  sendRefusal: null,
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -123,8 +126,8 @@ export const socketSlice = createSlice({
       if (state.chatSend?.status === 'rejected')
         state.chatSend.status = 'dismissed'
     },
-    clearBillingError: (state) => {
-      state.billingError = null
+    clearSendRefusal: (state) => {
+      state.sendRefusal = null
     },
   },
   extraReducers: (builder) => {
@@ -207,17 +210,17 @@ export const socketSlice = createSlice({
           }
           state.chatSend = null
           if (
-            isBillingErrorCode(errorCode) &&
+            isSendRefusalCode(errorCode) &&
             typeof errorMessage === 'string'
           ) {
-            state.billingError = { code: errorCode, message: errorMessage }
+            state.sendRefusal = { code: errorCode, message: errorMessage }
           }
         }
       )
   },
 })
 
-export const { clearError, clearBillingError, dismissSendWarning } =
+export const { clearError, clearSendRefusal, dismissSendWarning } =
   socketSlice.actions
 export default socketSlice.reducer
 

@@ -5,6 +5,7 @@ import { MyFile } from '@/redux/types/files'
 import {
   DocumentProcessingMode,
   DocumentReprocessingAction,
+  FileStatus,
 } from '@/utils/constants/file'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,6 +18,7 @@ import {
 } from '@/components/ui/dialog'
 import DocumentProcessingSelect from './DocumentProcessingSelect'
 import VisionModelSelect from './VisionModelSelect'
+import { useFeatureFlag } from '@/hooks/useFeatureFlag'
 import { Label } from '@/components/ui/label'
 
 interface Props {
@@ -25,9 +27,13 @@ interface Props {
 }
 
 const reprocessingErrorMessage = (error: string) => {
+  // Older backend responses can still recommend a SPIN upload.
+  if (
+    error.startsWith("This document's saved SPIN connection is unavailable.")
+  ) {
+    return "This document's saved SPIN connection is unavailable. Contact support for help with the original connection. Upload the original file again to create a separate IBM Granite document."
+  }
   switch (error) {
-    case "This document's saved SPIN connection is unavailable. Upload the original file again using your current SPIN connection.":
-      return "This document's saved SPIN connection is unavailable. Upload the original file again using your current SPIN connection."
     case 'Only documents with a stored original can be reprocessed.':
     case 'Advanced reprocessing is not yet available for SPIN-indexed documents. Your existing document and search index are unchanged. You can reprocess it using Basic or upload a new document.':
     case 'That model is not available for vision in your active wallet.':
@@ -44,8 +50,27 @@ const reprocessingErrorMessage = (error: string) => {
   }
 }
 
+const runCopy = (file: MyFile) =>
+  // A document dropped into a chat has no index yet: this run creates it.
+  file.status === FileStatus.STORED
+    ? {
+        title: 'Index for search',
+        description: `Index ${file.name} so chats can search it, not only read it in full.`,
+        cost: 'Indexing generates embeddings.',
+        action: 'Index document',
+      }
+    : {
+        title: 'Reprocess document',
+        description: file.spinIndexUnavailable
+          ? `Use the stored original of ${file.name}. Its search index may be unavailable. Successful reprocessing may restore search.`
+          : `Use the stored original of ${file.name}. Its existing search index stays available until a replacement is ready.`,
+        cost: 'Reprocessing generates embeddings again.',
+        action: 'Reprocess document',
+      }
+
 export default function FileReprocessingDialog({ file, onClose }: Props) {
   const dispatch = useAppDispatch()
+  const enableOcr = useFeatureFlag('enableOcr', true)
   const spinDocument =
     !!file.embeddingModel && file.embeddingModel !== 'granite'
   const [mode, setMode] = useState(
@@ -58,8 +83,8 @@ export default function FileReprocessingDialog({ file, onClose }: Props) {
     (state) => state.files
   )
   useEffect(() => {
-    dispatch(fetchVisionModels())
-  }, [dispatch])
+    if (enableOcr && !spinDocument) dispatch(fetchVisionModels())
+  }, [dispatch, enableOcr, spinDocument])
   const selectedIdentifier = modelIdentifier || visionModels?.selected || ''
   const hasModel = !!visionModels?.models.some(
     (model) => model.identifier === selectedIdentifier
@@ -68,14 +93,16 @@ export default function FileReprocessingDialog({ file, onClose }: Props) {
     (state) => state.files.reprocessingRequests[file.id]
   )
   const busy = request?.pending ?? false
+  const copy = runCopy(file)
   const error = request?.error
   const submit = async (action: DocumentReprocessingAction) => {
     const result = await dispatch(
       reprocessFile({
         fileId: file.id,
         action,
-        ...(action === DocumentReprocessingAction.RetryImages ||
-        mode === DocumentProcessingMode.Advanced
+        ...(enableOcr &&
+        (action === DocumentReprocessingAction.RetryImages ||
+          mode === DocumentProcessingMode.Advanced)
           ? { modelIdentifier: selectedIdentifier }
           : {}),
         ...(action === DocumentReprocessingAction.Reparse
@@ -94,74 +121,77 @@ export default function FileReprocessingDialog({ file, onClose }: Props) {
     >
       <DialogContent className='max-h-[90vh] overflow-y-auto'>
         <DialogHeader>
-          <DialogTitle>Reprocess document</DialogTitle>
-          <DialogDescription>
-            Use the stored original of {file.name}.{' '}
-            {file.spinIndexUnavailable
-              ? 'Its search index may be unavailable. Successful reprocessing may restore search.'
-              : 'Its existing search index stays available until a replacement is ready.'}
-          </DialogDescription>
+          <DialogTitle>{copy.title}</DialogTitle>
+          <DialogDescription>{copy.description}</DialogDescription>
         </DialogHeader>
-        <DocumentProcessingSelect
-          legend='Processing mode'
-          value={mode}
-          onChange={setMode}
-          disabled={busy}
-        />
+        {!spinDocument && (
+          <DocumentProcessingSelect
+            legend='Processing mode'
+            value={mode}
+            onChange={setMode}
+            disabled={busy}
+          />
+        )}
         {spinDocument && (
           <p className='text-sm text-muted-foreground'>
             This document will use its original SPIN search model (
             {file.embeddingModel}) and your existing SPIN connection.
-            Reprocessing uses your SPIN allowance. Choose Basic to reprocess;
-            Advanced reprocessing is not available yet.
+            Reprocessing uses your SPIN allowance. This document supports Basic
+            reprocessing only.
+            {!error &&
+              ' If the original connection is unavailable, contact support or upload a separate copy with IBM Granite.'}
           </p>
         )}
-        {(mode === DocumentProcessingMode.Advanced ||
-          !!file.failedImageCount) && (
-          <div className='space-y-2'>
-            <Label htmlFor='reprocess-vision-model'>
-              Vision model for this run
-            </Label>
-            <VisionModelSelect
-              id='reprocess-vision-model'
-              models={visionModels?.models ?? []}
-              value={selectedIdentifier}
-              onChange={setModelIdentifier}
-              disabled={busy || !visionModels || !!visionModelsError}
-            />
-            <p className='text-xs text-muted-foreground'>
-              Used for scanned pages and figure descriptions during Advanced
-              reprocessing, or for failed image descriptions when retrying.
-              Applies only to this run; your upload default stays unchanged.
-            </p>
-            {visionModelsError ? (
-              <div role='alert' className='text-sm text-destructive'>
-                Could not load vision models. Try reloading or contact support.
-                <Button
-                  variant='link'
-                  disabled={busy}
-                  onClick={() => dispatch(fetchVisionModels())}
-                >
-                  Reload models
-                </Button>
-              </div>
-            ) : !visionModels ? (
-              <p role='status' className='text-sm text-muted-foreground'>
-                Loading vision models…
+        {enableOcr &&
+          !spinDocument &&
+          (mode === DocumentProcessingMode.Advanced ||
+            !!file.failedImageCount) && (
+            <div className='space-y-2'>
+              <Label htmlFor='reprocess-vision-model'>
+                Vision model for this run
+              </Label>
+              <VisionModelSelect
+                id='reprocess-vision-model'
+                models={visionModels?.models ?? []}
+                value={selectedIdentifier}
+                onChange={setModelIdentifier}
+                disabled={busy || !visionModels || !!visionModelsError}
+              />
+              <p className='text-xs text-muted-foreground'>
+                Used for scanned pages and figure descriptions during Advanced
+                reprocessing, or for failed image descriptions when retrying.
+                Applies only to this run; your upload default stays unchanged.
               </p>
-            ) : visionModels.models.length === 0 ? (
-              <p role='status' className='text-sm text-muted-foreground'>
-                No vision models are available in your active wallet.
-              </p>
-            ) : null}
-          </div>
-        )}
+              {visionModelsError ? (
+                <div role='alert' className='text-sm text-destructive'>
+                  Could not load vision models. Try reloading or contact
+                  support.
+                  <Button
+                    variant='link'
+                    disabled={busy}
+                    onClick={() => dispatch(fetchVisionModels())}
+                  >
+                    Reload models
+                  </Button>
+                </div>
+              ) : !visionModels ? (
+                <p role='status' className='text-sm text-muted-foreground'>
+                  Loading vision models…
+                </p>
+              ) : visionModels.models.length === 0 ? (
+                <p role='status' className='text-sm text-muted-foreground'>
+                  No vision models are available in your active wallet.
+                </p>
+              ) : null}
+            </div>
+          )}
         <p className='text-sm text-muted-foreground'>
-          Reprocessing generates embeddings again. Advanced may also use paid
-          vision calls through your selected wallet. Scanned-page approval
-          limits still apply.
+          {copy.cost}
+          {enableOcr &&
+            !spinDocument &&
+            ' Advanced may also use paid vision calls through your selected wallet. Scanned-page approval limits still apply.'}
         </p>
-        {!!file.failedImageCount && (
+        {enableOcr && !spinDocument && !!file.failedImageCount && (
           <div className='space-y-2 rounded-md border p-3'>
             <p className='text-sm'>
               {file.failedImageCount} image descriptions failed. Retry those
@@ -189,13 +219,13 @@ export default function FileReprocessingDialog({ file, onClose }: Props) {
           <Button
             disabled={
               busy ||
-              (spinDocument && mode === DocumentProcessingMode.Advanced) ||
-              (mode === DocumentProcessingMode.Advanced &&
+              (enableOcr &&
+                mode === DocumentProcessingMode.Advanced &&
                 (!hasModel || !!visionModelsError))
             }
             onClick={() => submit(DocumentReprocessingAction.Reparse)}
           >
-            {busy ? 'Starting…' : 'Reprocess document'}
+            {busy ? 'Starting…' : copy.action}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -52,6 +52,7 @@ import {
   usageRounds,
 } from '../../utils/usageDetails'
 import RetrievalTraceStages from './RetrievalTracePanel'
+import { citedIdsIn } from './graphPathText'
 import {
   formatEnergy,
   formatCarbon,
@@ -244,7 +245,9 @@ const MessageMetadata: React.FC<MessageMetadataProps> = ({
                       </p>
                     </div>
 
-                    {(message.inputTokens || message.outputTokens) && (
+                    {(!!message.inputTokens ||
+                      !!message.outputTokens ||
+                      estimatedFields.size > 0) && (
                       <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
                         <div>
                           <label className='text-sm font-medium text-muted-foreground'>
@@ -338,16 +341,21 @@ const MessageMetadata: React.FC<MessageMetadataProps> = ({
 
                     {estimatedFields.size > 0 && (
                       <p className='rounded-md bg-muted p-3 text-xs text-muted-foreground'>
+                        The reply stopped before the provider reported final
+                        usage. GT-DARE estimated{' '}
                         {estimatedFields.has('inputTokens') &&
                         estimatedFields.has('outputTokens')
-                          ? 'This response was stopped before the provider reported usage. Input tokens are tokenized from the request and output tokens from the streamed text.'
+                          ? 'input and output tokens'
                           : estimatedFields.has('outputTokens')
-                            ? 'This response was stopped mid-stream. Input tokens are the provider\u2019s count; output tokens are tokenized from the streamed text because the provider only reports output usage at the end.'
-                            : 'This response was stopped mid-stream. Output tokens are the provider\u2019s running count; input tokens are tokenized from the request.'}
+                            ? 'output tokens'
+                            : 'input tokens'}{' '}
+                        for the stopped request. GT-DARE excludes those
+                        estimates from billing and usage totals. Counts reported
+                        by the provider can still contribute.
                       </p>
                     )}
 
-                    {message.outputTokens && usageDetails.length === 0 && (
+                    {!!message.outputTokens && usageDetails.length === 0 && (
                       <p className='rounded-md bg-muted p-3 text-xs text-muted-foreground'>
                         A thinking-token breakdown was not captured for this
                         older message. The billed output total may include
@@ -893,7 +901,10 @@ const MessageMetadata: React.FC<MessageMetadataProps> = ({
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <RetrievalTraceStages trace={trace} />
+                      <RetrievalTraceStages
+                        trace={trace}
+                        citedIds={citedIdsIn(message.message)}
+                      />
                     </CardContent>
                   </Card>
                 ))}

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAppDispatch } from '../../redux/hooks'
 import AuthCard from './AuthCard'
 import { verifyEmailRegistration } from '@/redux/asyncThunks/user'
+import { hasSession } from '@/utils/authTokens'
 
 const VerifyEmailScreen = () => {
   const [searchParams] = useSearchParams()
@@ -61,12 +62,13 @@ const VerifyEmailScreen = () => {
   useEffect(() => {
     if (!message) return
     const callbackUrl = searchParams.get('callbackurl')
-    const hasToken = localStorage.getItem('token')
     const timer = setTimeout(() => {
       if (callbackUrl) {
         window.location.href = `${callbackUrl}/login`
-      } else if (hasToken) {
-        navigate('/dashboard')
+      } else if (hasSession()) {
+        // A verification can replace the signed-in account. Reload its user
+        // and workspace from the cookie before entering protected routes.
+        window.location.replace('/dashboard')
       } else {
         navigate(data?.alreadyVerified ? '/' : '/login')
       }
@@ -122,9 +124,9 @@ const VerifyEmailScreen = () => {
           </p>
           <Link
             className='block font-medium text-primary underline'
-            to={localStorage.getItem('token') ? '/dashboard' : '/login'}
+            to={hasSession() ? '/dashboard' : '/login'}
           >
-            {localStorage.getItem('token')
+            {hasSession()
               ? 'Continue with your current account'
               : 'Back to sign in'}
           </Link>
@@ -137,7 +139,7 @@ const VerifyEmailScreen = () => {
         >
           <p>{message}</p>
           <p className='text-center text-muted-foreground'>
-            {!searchParams.get('callbackurl') && localStorage.getItem('token')
+            {!searchParams.get('callbackurl') && hasSession()
               ? 'Redirecting to dashboard...'
               : !searchParams.get('callbackurl') && data?.alreadyVerified
                 ? 'Redirecting to home page...'

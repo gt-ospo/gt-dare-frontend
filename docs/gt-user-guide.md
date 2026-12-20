@@ -77,6 +77,12 @@ Use **Print or save as PDF** to open your browser's print dialog for the page yo
 
 Changing the model in an existing conversation retains its earlier discussion. Use separate conversations when you want to compare models from the same starting point. The model list reflects access and configuration; a listed model can still fail if its serving endpoint is unavailable.
 
+### Queue a follow-up or stop a reply
+
+While a reply is running, type your next question and choose **Add to queue**. You can edit or remove a waiting question. **Send now** moves it to the front and requests a stop for the current reply.
+
+**Stop generating** pauses any waiting questions. Choose **Resume** when you want to continue. Queued questions stay in this browser tab and disappear when you reload or sign out. If a send fails, check the message and model before trying again.
+
 ### Clone, rename and revisit a conversation
 
 1. In the conversation list, open the three-dot **Conversation actions** menu for a conversation you own.
@@ -130,6 +136,14 @@ Next: [Add document context](/help/user-guide/sources-and-documents) or [select 
 Wait for **Processed** in the file's **Status** column before selecting it in a conversation. **Failed** means processing did not finish. Check the displayed guidance or contact support. **Needs OCR** means scanned pages need text recognition; inspect the file's actions for **Review transcription** or **Continue transcription** when offered. Review the model, page count and estimate before starting that work. Advanced processing, transcription and retries can consume credit.
 
 If you open a preview during processing, wait for processing to finish. Choose **Try Again** if the preview fails to load. For a processing failure, check **Metadata** for details.
+
+### Read a document dropped into a conversation
+
+A document marked **Not indexed** can already be previewed and read in full. To make it searchable, open **Sources**, choose the file’s **Actions** menu and select **Index for search**. Review the processing options and choose **Index document**.
+
+For older SPIN documents, **Reprocess document** uses the original connection and **Basic** mode. If that connection is unavailable, contact support or upload the original file again as a separate IBM Granite document.
+
+If a folder upload stops partway through, check which files reached the folder. Upload the missing files and choose **Add to folder** to finish.
 
 ### Organize and inspect your files
 
@@ -346,7 +360,7 @@ SPIN provides its own monthly token allowance for each user. To use its chat mod
 
 New documents processed for search in GT-DARE use IBM Granite. Your SPIN chat model is a separate choice.
 
-If you uploaded a SPIN-indexed document before this change, you can continue searching it with the original personal SPIN connection and token allowance. Other people cannot use your key to search it through a shared conversation or workflow. Reprocessing keeps the document's existing model and connection; choose Basic for a SPIN document. Advanced reprocessing and continuing scanned-page processing after an index is created are not available for these documents.
+If you uploaded a SPIN-indexed document before this change, you can continue searching it with the original personal SPIN connection and token allowance. Other people cannot use your key to search it through a shared conversation or workflow. Reprocessing keeps the document's existing model and connection. SPIN documents use Basic reprocessing. Advanced reprocessing and continuing scanned-page processing after an index is created are not available for these documents.
 
 If the original SPIN connection is unavailable, contact support. You can also upload the original file again to create a separate IBM Granite document. Keep the original file; exports do not include uploaded files or their search indexes.
 
@@ -355,6 +369,8 @@ Wait for document processing to finish before deleting a SPIN document. If delet
 Check your SPIN token balance and reset date under **Your Usage** in SPIN. GT-DARE's Cost Tracking lists conversation tokens for the SPIN wallet; the displayed estimated cost is not your SPIN token balance. To use the DARE Wallet again, select it in the wallet control. Keep your SPIN key private.
 
 ### Understand tokens and rates
+
+If you stop a reply early, **Message Metadata** explains which token counts GT-DARE estimated. GT-DARE excludes those estimates from billing and usage totals. Your provider may still report usage for the part of the reply it generated.
 
 Input tokens can include the selected prompt, current question, included history and document context. Output tokens are the model's generated response. Follow-up questions can send earlier context again; they are not priced only on the new sentence you typed.
 
@@ -376,6 +392,10 @@ Free access does not mean unlimited allowance. An insufficient-balance error can
 Personal provider keys and external-wallet options have separate billing behavior. They are not required for the GT pilot. If you select your own provider credentials, that provider's usage charges can apply outside the DARE Wallet.
 
 ## Settings and account controls
+
+### Sign in after a session change
+
+After the session update, sign in again with your usual account. If your organization offers single sign-on, its sign-in button appears on the login page. Allow site storage and cookies so GT-DARE can keep you signed in.
 
 ### Change preferences
 

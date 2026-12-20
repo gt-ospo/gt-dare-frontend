@@ -11,7 +11,7 @@ import {
   type SocketMessage,
 } from '@/redux/middleware/socketMiddleware'
 import socket, {
-  BillingErrorCode,
+  SendRefusalCode,
   dismissSendWarning,
   socketDisconnected,
 } from '@/redux/slices/socketSlice'
@@ -20,6 +20,8 @@ import ChatSendWarning from './ChatSendWarning'
 import { rememberText, resolveDraft } from './chatDraft'
 
 const io = vi.hoisted(() => vi.fn())
+vi.mock('@/utils/authTokens', () => ({ socketAuth: vi.fn() }))
+vi.mock('@/utils/socketWake', () => ({ reconnectOnWake: vi.fn() }))
 vi.mock('socket.io-client', () => ({ io }))
 vi.mock('@/utils/socketObservability', () => ({
   recordSocketLifecycle: vi.fn(),
@@ -51,7 +53,7 @@ function setup() {
     middleware: (defaults) =>
       defaults().concat(createSocketMiddleware(), record),
   })
-  store.dispatch(socketConnect('test'))
+  store.dispatch(socketConnect())
   store.dispatch({ type: 'websocket/connected' })
   const send = (message = 'Hi') =>
     store.dispatch(socketSendMessage('one', { message }))
@@ -82,7 +84,7 @@ describe('chat validation feedback', () => {
     expect(render()).not.toContain('PRIVATE_DETAIL')
     expect(JSON.stringify(events)).not.toContain('PRIVATE_DETAIL')
     expect(render('two')).toBe('')
-    expect(store.getState().socket.billingError).toBeNull()
+    expect(store.getState().socket.sendRefusal).toBeNull()
     store.dispatch(dismissSendWarning())
     reject()
     expect(render()).toBe('')
@@ -159,12 +161,12 @@ describe('chat validation feedback', () => {
     send()
     receive({
       type: 'error',
-      errorCode: BillingErrorCode.SPEND_LIMIT_REACHED,
+      errorCode: SendRefusalCode.SPEND_LIMIT_REACHED,
       errorMessage: 'Allowance used up',
     })
     expect(store.getState().socket.chatSend).toBeNull()
-    expect(store.getState().socket.billingError?.code).toBe(
-      BillingErrorCode.SPEND_LIMIT_REACHED
+    expect(store.getState().socket.sendRefusal?.code).toBe(
+      SendRefusalCode.SPEND_LIMIT_REACHED
     )
     expect(render()).toBe('')
   })

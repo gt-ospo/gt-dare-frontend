@@ -12,6 +12,7 @@ interface InputField {
   name: string
   label: string
   type: string
+  autoComplete?: string
 }
 
 interface AuthCardProps<T extends FormikValues> {
@@ -20,6 +21,8 @@ interface AuthCardProps<T extends FormikValues> {
   subtitleClassName?: string
   inputs: InputField[]
   formikConfig: FormikConfig<T>
+  loading?: boolean
+  error?: string | null
   buttonText: string
   showBackButton?: boolean
   showForgotPassword?: boolean
@@ -40,6 +43,8 @@ const AuthCard = <T extends FormikValues>({
   inputs,
   formikConfig,
   buttonText,
+  loading: loadingOverride,
+  error: errorOverride,
   showBackButton = false,
   showForgotPassword = false,
   showprivacyPolicy = false,
@@ -52,8 +57,11 @@ const AuthCard = <T extends FormikValues>({
   onFieldChange,
 }: AuthCardProps<T>) => {
   const Heading = embedded ? 'h2' : 'h1'
-  const error = useSelector((state: RootState) => state.user.error)
-  const loading = useSelector((state: RootState) => state.user.loading)
+  const userError = useSelector((state: RootState) => state.user.error)
+  const userLoading = useSelector((state: RootState) => state.user.loading)
+
+  const error = errorOverride === undefined ? userError : errorOverride
+  const loading = loadingOverride ?? userLoading
 
   const showResendButton =
     onResendVerification &&
@@ -111,6 +119,7 @@ const AuthCard = <T extends FormikValues>({
                   name={input.name}
                   label={input.label}
                   type={input.type}
+                  autoComplete={input.autoComplete}
                   value={values[input.name] || ''}
                   onChange={(event) => {
                     onFieldChange?.(input.name)
@@ -141,6 +150,7 @@ const AuthCard = <T extends FormikValues>({
               {buttonText && (
                 <Button
                   type='submit'
+                  disabled={loading}
                   variant='default'
                   className='text-md mt-3 flex min-h-11 w-full items-center justify-center rounded-md px-4 py-2 font-medium'
                 >
