@@ -9,6 +9,7 @@ vi.mock('@/utils/requests', () => ({ baseRequest: request }))
 
 import reducer, { setSelectedItems } from '@/redux/fileSlice'
 import { getFiles, getFolders } from './file'
+import { attachChatFiles } from './conversation'
 
 type Response = { results: MyFile[]; next?: string | null }
 const makeFile = (id: number): MyFile => ({
@@ -48,6 +49,38 @@ beforeEach(() => {
 })
 
 describe('overlapping source list reads', () => {
+  const chatFile = { ...makeFile(2), status: FileStatus.STORED }
+  const attached = () =>
+    attachChatFiles.fulfilled(
+      { files: [chatFile], selectedFileIds: [chatFile.id] },
+      'chat-upload',
+      { conversationId: 'chat', files: [] }
+    )
+
+  it('retries a stale Sources read that overlaps a completed chat upload', async () => {
+    const stale = deferred<Response>()
+    const current = [makeFile(1), chatFile]
+    request
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ results: current })
+    const store = makeStore()
+    const loading = store.dispatch(getFiles())
+    store.dispatch(attached())
+    stale.resolve({ results: [makeFile(1)] })
+    await loading
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(store.getState().files.files).toEqual(current)
+  })
+
+  it('keeps a newer row when Sources sees the uploaded file before chat does', async () => {
+    const store = makeStore()
+    const current = [makeFile(1), { ...chatFile, name: 'renamed.txt' }]
+    request.mockResolvedValueOnce({ results: current })
+    await store.dispatch(getFiles())
+    store.dispatch(attached())
+    expect(store.getState().files.files).toEqual(current)
+  })
+
   it('keeps newer successful data and pagination notice when an older read succeeds last', async () => {
     const a = deferred<Response>(),
       b = deferred<Response>()

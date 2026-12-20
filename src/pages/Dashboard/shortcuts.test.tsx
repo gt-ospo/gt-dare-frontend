@@ -20,11 +20,17 @@ import { searchFileContents } from '@/redux/asyncThunks/file'
 vi.mock('@/redux/asyncThunks/billing', () => ({}))
 vi.mock('@/redux/asyncThunks/user', () => ({}))
 
-function render(page: React.ReactNode, url = '/dashboard', loading = false) {
+function render(
+  page: React.ReactNode,
+  url = '/dashboard',
+  loading = false,
+  enableRag = true
+) {
   const state = {
     user: { loading, stats: {}, user: { id: 1, vectorDb: 'local' } },
     billing: { wallets: [], modelStats: [] },
     tags: { tags: [] },
+    featureFlags: { flags: { enableRag } },
     files: {
       ...initialState,
       files: [[], [9], [8, 9]].map((tags, index) => ({
@@ -71,6 +77,12 @@ describe('Dashboard shortcuts', () => {
     expect(html.match(/aria-label="About /g)).toHaveLength(5)
     expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(8)
     expect(html).toContain('aria-label="About AI Messages"')
+  })
+  it('omits both Sources shortcuts while the backend disables Sources', () => {
+    const html = render(<Dashboard />, '/dashboard', false, false)
+    expect(html).not.toContain('href="/files?')
+    expect(html).toContain('href="/billing/"')
+    expect(html).toContain('href="/templates/prompts"')
   })
   it('does not expose actions until the counts are ready', () => {
     expect(render(<Dashboard />, '/dashboard', true)).not.toContain(

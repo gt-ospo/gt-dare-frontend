@@ -27,9 +27,19 @@ it('explains fixed new-document search and existing SPIN documents', () => {
     'New documents processed for search in GT-DARE use IBM Granite'
   )
   expect(html).toContain('original personal SPIN connection')
-  expect(html).toContain('choose Basic for a SPIN document')
+  expect(html).toContain('SPIN documents use Basic reprocessing.')
   expect(html).toContain('upload the original file again')
   expect(html).toContain('gemma-4-26B')
   expect(html).not.toContain('EmbeddingGemma 2')
   expect(html).not.toContain('Nemotron 3.5 Embed 8B')
+})
+
+it('keeps GT guidance alongside projects, graphs and assessments', () => {
+  const topics = new Map(manualTopics.map(({ id, markdown }) => [id, markdown]))
+  expect(topics.size).toBe(manualTopics.length)
+  for (const id of ['projects', 'knowledge-graphs', 'assessments']) {
+    expect(topics.get(id)).toBeTruthy()
+  }
+  expect(topics.get('sources-and-documents')).toContain('Index for search')
+  expect(topics.get('conversations-and-models')).toContain('Add to queue')
 })

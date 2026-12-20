@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { RootState, AppDispatch } from '../../redux/store'
 import { setError } from '../../redux/fileSlice'
+import type { FolderUploadFailure } from '../../redux/types/files'
 import {
   refreshFilesWithOutcome,
   isFilesRefreshCurrent,
@@ -24,11 +25,26 @@ import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { isAllowedFileType } from '@/utils/files'
 import { toast } from '@/utils/toast'
-import { MAX_FILE_SIZE, MAX_FILE_SIZE_MB } from '@/utils/constants/file'
 import {
   captureDroppedFolders,
   readDroppedFolders,
 } from '@/utils/droppedFolders'
+import {
+  ALLOWED_TYPES_LABEL,
+  MAX_FILE_SIZE,
+  MAX_FILE_SIZE_MB,
+} from '@/utils/constants/file'
+
+const folderUploadMessage = ({
+  reason,
+  folderName,
+  uploaded,
+  total,
+}: FolderUploadFailure): string =>
+  uploaded === 0
+    ? reason
+    : `Uploaded ${uploaded} of ${total} files before the upload failed: ${reason}. ` +
+      `They are in "${folderName}". Upload the rest, then use Add to folder.`
 
 interface FolderUploadModalProps {
   isOpen: boolean
@@ -127,45 +143,43 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
   const handleUploadClick = async () => {
     if (selectedFiles.length > 0 && folderName.trim()) {
       const generation = selectionGeneration.current
-      try {
-        setDialogError('')
-        await dispatch(
-          uploadFolder({
-            files: selectedFiles,
-            folderName: folderName.trim(),
-          })
-        ).unwrap()
-        const filesRefresh = await dispatch(refreshFilesWithOutcome())
-        const foldersRefresh = await dispatch(refreshFoldersWithOutcome())
-        if (generation !== selectionGeneration.current || !isOpenRef.current)
-          return
-        setSelectedFiles([])
-        setFileErrors([])
-        setFolderName('')
-        setDialogError('')
-        dispatch(setError(''))
-        onClose()
-        if (
-          !dispatch(isFilesRefreshCurrent(filesRefresh)) ||
-          !dispatch(isFoldersRefreshCurrent(foldersRefresh))
-        ) {
-          toast.info(
-            'Folder uploaded, but the Sources list may not be up to date. Refresh this page to check.',
-            12000
-          )
-        } else {
-          toast.info(
-            'Folder uploaded. If the Sources view looks out of date, refresh this page.',
-            12000
-          )
-        }
-      } catch (reason) {
-        if (generation !== selectionGeneration.current || !isOpenRef.current)
-          return
+      setDialogError('')
+      const result = await dispatch(
+        uploadFolder({
+          files: selectedFiles,
+          folderName: folderName.trim(),
+        })
+      )
+      const filesRefresh = await dispatch(refreshFilesWithOutcome())
+      const foldersRefresh = await dispatch(refreshFoldersWithOutcome())
+      if (generation !== selectionGeneration.current || !isOpenRef.current)
+        return
+      if (uploadFolder.rejected.match(result)) {
         setDialogError(
-          typeof reason === 'string' && reason
-            ? reason
+          result.payload
+            ? folderUploadMessage(result.payload)
             : 'Failed to upload folder'
+        )
+        return
+      }
+      setSelectedFiles([])
+      setFileErrors([])
+      setFolderName('')
+      setDialogError('')
+      dispatch(setError(''))
+      onClose()
+      if (
+        !dispatch(isFilesRefreshCurrent(filesRefresh)) ||
+        !dispatch(isFoldersRefreshCurrent(foldersRefresh))
+      ) {
+        toast.info(
+          'Folder uploaded, but the Sources list may not be up to date. Refresh this page to check.',
+          12000
+        )
+      } else {
+        toast.info(
+          'Folder uploaded. If the Sources view looks out of date, refresh this page.',
+          12000
         )
       }
     } else {
@@ -187,7 +201,7 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
       const validFiles: File[] = []
       const errors: string[] = []
 
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         if (file.size === 0) {
           errors.push(`File "${file.name}" is empty and has been discarded.`)
           continue
@@ -200,7 +214,7 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
         }
         if (!isAllowedFileType(file)) {
           errors.push(
-            `File "${file.name}" type not allowed and has been discarded. Allowed types are: docx, doc, pdf, txt, md, json, csv, xls, xlsx`
+            `“${file.name}” is not a supported type and was left out. Supported types: ${ALLOWED_TYPES_LABEL}.`
           )
           continue
         }
@@ -236,7 +250,7 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
         }
       }
     }
-    handleFileSelection(files)
+    handleFileSelection(Array.from(files ?? []))
   }
 
   const handleDrop = async (event: React.DragEvent<HTMLDivElement>) => {
@@ -353,7 +367,7 @@ const FolderUploadModal: React.FC<FolderUploadModalProps> = ({
               <div className='flex items-center justify-center space-x-2'>
                 <XMarkIcon className='h-6 w-6 text-red-600' />
                 <span className='text-sm font-medium text-red-700'>
-                  Folder not uploaded
+                  Upload failed
                 </span>
               </div>
             ) : (

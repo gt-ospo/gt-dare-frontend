@@ -11,6 +11,9 @@ import { WalletPopover } from '@/components/wallet/WalletPopover'
 import CoBrandLockup from '@/components/Auth/CoBrandLockup'
 import { ReleaseHistoryDialog } from '@/components/ReleaseNotes/ReleaseHistoryDialog'
 import { fetchReleaseNoteHistory } from '@/redux/asyncThunks/releaseNotes'
+import { JoinAssessmentDialog } from '@/components/Assessment/JoinAssessmentDialog'
+import UpcomingAssessments from '@/components/Assessment/UpcomingAssessments'
+import { selectIsAssessmentLocked } from '@/redux/assessmentSlice'
 
 import {
   DropdownMenu,
@@ -24,7 +27,9 @@ const Header: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>()
   const navigate = useNavigate()
   const user = useSelector((state: RootState) => state.user.user)
+  const assessmentLocked = useSelector(selectIsAssessmentLocked)
   const [releaseHistoryOpen, setReleaseHistoryOpen] = useState(false)
+  const [joinAssessmentOpen, setJoinAssessmentOpen] = useState(false)
 
   const openReleaseHistory = () => {
     setReleaseHistoryOpen(true)
@@ -33,13 +38,9 @@ const Header: React.FC = () => {
 
   // Wallet state is fetched once by <WalletPopover /> on mount.
 
-  const handleLogout = async () => {
-    try {
-      await dispatch(userLogout()).unwrap()
-      navigate('/login')
-    } catch (error) {
-      console.error('Logout failed:', error)
-    }
+  const handleLogout = () => {
+    dispatch(userLogout())
+    navigate('/login')
   }
 
   return (
@@ -53,6 +54,8 @@ const Header: React.FC = () => {
       </Link>
 
       <div className='ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 sm:gap-3'>
+        <UpcomingAssessments />
+
         <WalletPopover />
 
         <NotificationPopover />
@@ -92,15 +95,23 @@ const Header: React.FC = () => {
           >
             <DropdownMenuItem
               onClick={() => navigate('/settings')}
+              disabled={assessmentLocked}
               className='cursor-pointer py-3 hover:bg-accent hover:text-accent-foreground'
             >
               Settings
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => navigate('/billing')}
+              disabled={assessmentLocked}
               className='cursor-pointer py-3 hover:bg-accent hover:text-accent-foreground'
             >
               Cost Tracking
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => setJoinAssessmentOpen(true)}
+              className='cursor-pointer py-3 hover:bg-accent hover:text-accent-foreground'
+            >
+              Enter assessment code
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={openReleaseHistory}
@@ -121,6 +132,10 @@ const Header: React.FC = () => {
       <ReleaseHistoryDialog
         open={releaseHistoryOpen}
         onOpenChange={setReleaseHistoryOpen}
+      />
+      <JoinAssessmentDialog
+        open={joinAssessmentOpen}
+        onOpenChange={setJoinAssessmentOpen}
       />
     </header>
   )

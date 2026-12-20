@@ -31,6 +31,7 @@ import {
   confirmedRestoreBeforeRefresh,
 } from './asyncThunks/file'
 import { removeTag } from './asyncThunks/tag'
+import { attachChatFiles } from './asyncThunks/conversation'
 import { initialState } from './initialState/files'
 import { needsAttention } from '@/utils/files'
 import type { RootState } from './store'
@@ -297,6 +298,17 @@ const fileSlice = createSlice({
           }
         })
       })
+      .addCase(attachChatFiles.fulfilled, (state, action) => {
+        // An overlapping Sources read may predate the upload or already
+        // include it. Invalidate stale reads and keep any newer rows.
+        state.fileMutationVersion += 1
+        const listed = new Set(state.files.map((file) => file.id))
+        for (const file of action.payload.files) {
+          if (listed.has(file.id)) continue
+          state.files.push(file)
+          listed.add(file.id)
+        }
+      })
       .addCase(uploadNewFile.rejected, (state, action) => {
         delete state.folderMutationRequests[action.meta.requestId]
         state.fileMutationVersion += 1
@@ -372,8 +384,6 @@ const fileSlice = createSlice({
         state.folderMutationVersion += 1
         state.fileMutationVersion += 1
         state.loading = false
-
-        state.error = (action.payload as string) || 'Failed to upload folder'
       })
       .addCase(trashFiles.pending, (state, action) => {
         state.folderMutationRequests[action.meta.requestId] = true

@@ -9,6 +9,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { getWallets } from '@/redux/asyncThunks/billing'
 import { formatBalanceOfCeiling } from '@/utils/wallets'
+import { useFeatureFlag } from '@/hooks/useFeatureFlag'
 import { getUserStats } from '@/redux/asyncThunks/user'
 import { useAppDispatch, useAppSelector } from '@/redux/hooks'
 import {
@@ -101,6 +102,7 @@ function CardHelp({
 
 const Dashboard = () => {
   const dispatch = useAppDispatch()
+  const enableRag = useFeatureFlag('enableRag', true)
   const { stats, loading: userLoading } = useAppSelector((state) => state.user)
   const { wallets, walletsLoading: billingLoading } = useAppSelector(
     (state) => state.billing
@@ -232,7 +234,7 @@ const Dashboard = () => {
       iconBg: 'bg-teal-600/10 border-teal-600/20 group-hover:bg-teal-600/20',
       tooltip: TOOLTIP_CONTENT.dashboard.walletBalance,
     },
-  ]
+  ].filter((card) => enableRag || !card.state?.sourceShortcut)
 
   return (
     <TooltipProvider>

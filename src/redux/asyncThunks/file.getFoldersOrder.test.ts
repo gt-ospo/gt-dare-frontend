@@ -5,6 +5,7 @@ vi.mock('@/utils/requests', () => ({ baseRequest: request }))
 import reducer from '@/redux/fileSlice'
 import {
   createFolder,
+  uploadFolder,
   getFolders,
   restoreDeletedFiles,
   refreshFoldersWithOutcome,
@@ -30,6 +31,61 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe('folder refresh ordering', () => {
+  it('keeps completed batches after a partial folder upload and allows a fresh read', async () => {
+    const s = store()
+    const files = Array.from(
+      { length: 101 },
+      (_, i) => new File(['sample'], `note-${i}.txt`)
+    )
+    const saved = files
+      .slice(0, 100)
+      .map((file, id) => ({ id, name: file.name }))
+    request
+      .mockResolvedValueOnce(folder(7))
+      .mockResolvedValueOnce(saved)
+      .mockRejectedValueOnce(new Error('Batch refused'))
+    const result = await s.dispatch(
+      uploadFolder({ files, folderName: 'Folder 7' })
+    )
+    expect(uploadFolder.rejected.match(result)).toBe(true)
+    expect(result.payload).toEqual({
+      folderName: 'Folder 7',
+      reason: 'Batch refused',
+      uploaded: 100,
+      total: 101,
+    })
+    expect(request).toHaveBeenCalledTimes(3)
+    expect(request.mock.calls[1][0].data.get('folder_id')).toBe('7')
+    expect(request.mock.calls[2][0].data.getAll('files')).toHaveLength(1)
+    expect(s.getState().files.folderMutationRequests).toEqual({})
+    request.mockResolvedValueOnce({ results: [{ ...folder(7), files: saved }] })
+    const outcome = await s.dispatch(refreshFoldersWithOutcome())
+    expect(s.dispatch(isFoldersRefreshCurrent(outcome))).toBe(true)
+    expect(s.getState().files.folders[0].files).toHaveLength(100)
+  })
+  it('removes a newly created empty folder after the first batch fails', async () => {
+    const s = store()
+    request
+      .mockResolvedValueOnce(folder(4))
+      .mockRejectedValueOnce(new Error('Upload failed'))
+      .mockResolvedValueOnce(undefined)
+    const result = await s.dispatch(
+      uploadFolder({
+        files: [new File(['sample'], 'note.txt')],
+        folderName: 'Folder 4',
+      })
+    )
+    expect(result.payload).toMatchObject({
+      uploaded: 0,
+      total: 1,
+      reason: 'Upload failed',
+    })
+    expect(request.mock.calls[2][0]).toMatchObject({
+      url: 'api/folders/4/',
+      method: 'DELETE',
+    })
+    expect(s.getState().files.folderMutationRequests).toEqual({})
+  })
   it('keeps the latest read and ignores a delayed earlier success', async () => {
     const a = deferred(),
       b = deferred()

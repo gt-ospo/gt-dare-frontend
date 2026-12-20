@@ -41,7 +41,11 @@ const topics = [
   },
 ] as const
 
-const ResearchSpotlight = () => {
+interface ResearchSpotlightProps {
+  approvalsEnabled: boolean
+}
+
+const ResearchSpotlight = ({ approvalsEnabled }: ResearchSpotlightProps) => {
   const [activeIndex, setActiveIndex] = useState(0)
   const [direction, setDirection] = useState<'next' | 'previous'>('next')
   const [isPaused, setIsPaused] = useState(false)
@@ -147,10 +151,14 @@ const ResearchSpotlight = () => {
                   {description}
                 </p>
                 <Link
-                  to={href}
+                  to={
+                    id === 'discovery' && !approvalsEnabled ? '/register' : href
+                  }
                   className='mt-4 inline-flex min-h-11 items-center gap-2 rounded-sm border-b border-dare-foreground/50 text-sm font-medium focus-visible:ring-2 focus-visible:ring-dare-foreground focus-visible:outline-none'
                 >
-                  {action}
+                  {id === 'discovery' && !approvalsEnabled
+                    ? 'Create your account'
+                    : action}
                   <ArrowUpRight
                     className='h-4 w-4 shrink-0'
                     aria-hidden='true'

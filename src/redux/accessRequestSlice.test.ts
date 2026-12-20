@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { configureStore } from '@reduxjs/toolkit'
 import reducer from './accessRequestSlice'
-import { requestAccess } from './asyncThunks/accessRequest'
+import { loadSignupOptions, requestAccess } from './asyncThunks/accessRequest'
 import { requestAccessAPI } from '@/api/accessRequests'
 
-vi.mock('@/api/accessRequests', () => ({ requestAccessAPI: vi.fn() }))
+vi.mock('@/api/accessRequests', () => ({
+  requestAccessAPI: vi.fn(),
+  getSignupOptionsAPI: vi.fn(),
+}))
 
 const input = {
   name: 'Applicant',
@@ -14,6 +17,17 @@ const input = {
 const response = { detail: 'Request received; await administrator review.' }
 
 describe('access-request lifecycle', () => {
+  it('ignores stale signup options from an earlier request', () => {
+    const first = reducer(undefined, loadSignupOptions.pending('one'))
+    const second = reducer(first, loadSignupOptions.pending('two'))
+    expect(
+      reducer(
+        second,
+        loadSignupOptions.fulfilled({ approvalSignupEnabled: true }, 'one')
+      )
+    ).toEqual(second)
+  })
+
   it('shows loading, success, and no account credentials', () => {
     const pending = reducer(undefined, requestAccess.pending('one', input))
     expect(pending.loading).toBe(true)

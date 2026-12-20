@@ -233,18 +233,20 @@ const UserGuide = () => {
               'find-your-way-around',
               'conversations-and-models',
               'sources-and-documents',
+              'knowledge-graphs',
             ],
           },
           {
             label: '02 / Build on your work',
             title: 'Prompts, agents & workflows',
-            ids: ['reusable-prompts', 'agents', 'workflows'],
+            ids: ['projects', 'reusable-prompts', 'agents', 'workflows'],
           },
           {
             label: '03 / Manage your workspace',
             title: 'Usage & support',
             ids: [
               'wallets-and-cost-tracking',
+              'assessments',
               'settings-and-account-controls',
               'troubleshooting-and-support',
             ],

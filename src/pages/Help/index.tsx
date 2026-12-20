@@ -158,6 +158,26 @@ const Help = () => {
                   resets.
                 </p>
               </Link>
+              <a
+                href='/docs/'
+                className='block rounded-lg border border-border p-4 text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+              >
+                <h3 className='font-medium'>DARE documentation</h3>
+                <p className='mt-1 text-sm text-muted-foreground'>
+                  Product guides, technical documentation and API references.
+                </p>
+              </a>
+              <a
+                href='https://docs.google.com/document/d/12t1EinvBwM4MsSSjvlWpNvav1dWW32zo1A9FhY8BfLM/edit?tab=t.0#heading=h.h5z6kf1kmw3f'
+                target='_blank'
+                rel='noopener noreferrer'
+                className='block rounded-lg border border-border p-4 text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+              >
+                <h3 className='font-medium'>DARE LLM Gateway user guide</h3>
+                <p className='mt-1 text-sm text-muted-foreground'>
+                  Open the CMU guide in Google Docs.
+                </p>
+              </a>
               <p className='text-sm text-muted-foreground'>
                 To print a manual topic or save it as PDF, open the topic and
                 choose
