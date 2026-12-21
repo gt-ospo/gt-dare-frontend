@@ -474,6 +474,7 @@ const conversationSlice = createSlice({
     },
     setAllModels(state, action: PayloadAction<LLMModel[]>) {
       state.allModels = action.payload
+      state.allModelsRequest = { status: 'succeeded' }
     },
     updateConversationTitle(state, action: PayloadAction<string>) {
       if (!state.activeConversation) return
@@ -933,21 +934,31 @@ const conversationSlice = createSlice({
         state.loading = false
         state.error = action.payload as string
       })
-      .addCase(getAllModels.pending, (state) => {
-        state.loading = true
-        state.error = null
-      })
-      .addCase(
-        getAllModels.fulfilled,
-        (state, action: PayloadAction<LLMModel[]>) => {
-          state.loading = false
-          state.allModels = action.payload
+      // The wallet picker and Help load different catalogs concurrently.
+      .addCase(getAllModels.pending, (state, action) => {
+        state.allModelsRequest = {
+          status: 'pending',
+          requestId: action.meta.requestId,
         }
-      )
+      })
+      .addCase(getAllModels.fulfilled, (state, action) => {
+        const request = state.allModelsRequest
+        if (
+          request.status !== 'pending' ||
+          request.requestId !== action.meta.requestId
+        )
+          return
+        state.allModels = action.payload
+        state.allModelsRequest = { status: 'succeeded' }
+      })
       .addCase(getAllModels.rejected, (state, action) => {
-        state.loading = false
-        state.error = action.payload as string
-        console.error('Failed to load all models:', action.payload)
+        const request = state.allModelsRequest
+        if (
+          request.status !== 'pending' ||
+          request.requestId !== action.meta.requestId
+        )
+          return
+        state.allModelsRequest = { status: 'failed' }
       })
       .addCase(
         getActiveModels.fulfilled,

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useDispatch, useSelector } from 'react-redux'
 
-import { AppDispatch, RootState } from '@/redux/store'
+import { Button } from '@/components/ui/button'
+import { useAppDispatch, useAppSelector } from '@/redux/hooks'
 import {
   getAvailableModels,
   getAllModels,
@@ -53,9 +53,10 @@ const tierIcons = {
 }
 
 const Help = () => {
-  const dispatch = useDispatch<AppDispatch>()
-  const { allModels, loading, error } = useSelector(
-    (state: RootState) => state.conversation
+  const dispatch = useAppDispatch()
+  const allModels = useAppSelector((state) => state.conversation.allModels)
+  const { status } = useAppSelector(
+    (state) => state.conversation.allModelsRequest
   )
   const [activeTier, setActiveTier] = useState<ModelTier | null>(null)
 
@@ -84,26 +85,6 @@ const Help = () => {
     if (!activeTier) return tierGroups
     return tierGroups.filter((g) => g.tier === activeTier)
   }, [tierGroups, activeTier])
-
-  if (loading) {
-    return (
-      <div className='flex min-h-[60vh] items-center justify-center'>
-        <div className='animate-pulse text-center'>
-          <p className='text-lg font-medium text-muted-foreground'>
-            Loading models...
-          </p>
-        </div>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className='m-4 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-center text-destructive'>
-        <p>Error loading models: {error}</p>
-      </div>
-    )
-  }
 
   return (
     <div className='container mx-auto space-y-6 p-6'>
@@ -234,7 +215,20 @@ const Help = () => {
           </h2>
         </div>
 
-        {allModels.length === 0 ? (
+        {status === 'idle' || status === 'pending' ? (
+          <p role='status' className='text-muted-foreground'>
+            Loading models…
+          </p>
+        ) : status === 'failed' ? (
+          <div className='space-y-2'>
+            <p role='alert' className='text-destructive'>
+              Could not load model information.
+            </p>
+            <Button variant='outline' onClick={() => dispatch(getAllModels())}>
+              Retry loading models
+            </Button>
+          </div>
+        ) : allModels.length === 0 ? (
           <div className='rounded-lg border border-border bg-muted p-8 text-center'>
             <p className='text-muted-foreground'>
               No AI models available at the moment.

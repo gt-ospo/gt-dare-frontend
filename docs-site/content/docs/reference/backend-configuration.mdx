@@ -13,7 +13,7 @@ them differently for local development.
 
 | Variable | Must equal |
 | --- | --- |
-| `SSO_JWT_KEY` | The same variable in socraticbots-backend, which verifies DARE's JWTs |
+| `SSO_JWT_KEY` | Matching Research Tools and Socratic Bots services in the same environment. Use distinct signing keys in development and production. |
 | `DARE_INTERNAL_KEY` | The same variable in socraticbots-backend and voice-agent-runtime |
 
 ## Django core
@@ -22,13 +22,39 @@ them differently for local development.
 | --- | --- | --- |
 | `DJANGO_SETTINGS_MODULE` | `config.settings.production` | Settings module. `manage.py`, `dare/asgi.py` and `dare/wsgi.py` fall back to production when unset; `.example.env` sets `config.settings.local`. |
 | `DJANGO_SECRET_KEY` | **Required** | Django secret key. Replace the example value before any non-local use. |
-| `SSO_JWT_KEY` | *(empty)* | Signs the JWTs DARE issues (SimpleJWT `SIGNING_KEY`). Set it in every deployment. |
+| `JWT_ACCESS_TOKEN_MINUTES` | `15` | How long an access token lasts, at least 1. It cannot be revoked, so this is how long one still works after logout. The frontends renew it silently. |
+| `JWT_REFRESH_TOKEN_DAYS` | `7` | How long a session may go unused, at least 1. Each refresh issues a new refresh token and blacklists the old one, so an active session never expires. Workers delete expired token records daily. |
+| `SSO_JWT_KEY` | **Required** | Signs the JWTs DARE issues (SimpleJWT `SIGNING_KEY`). At least 32 characters, or the app refuses to start: anyone could sign a token with an empty or short key. |
+| `JWT_AUTH_REFRESH_COOKIE` | `dare_refresh` | Cookie name. GT settings use `dare_refresh_gt_prod` and `dare_refresh_gt_dev` unless explicitly overridden. |
+| `DJANGO_SECURE_COOKIES` | `False` | Set to `True` behind HTTPS for Django session and CSRF cookies. The JWT refresh cookie always requires HTTPS outside local settings. |
+| `TRUST_PROXY_HTTPS` | `False` | Trust the forwarded protocol only behind a proxy that overwrites it and blocks direct backend access. |
 | `DJANGO_DEBUG` | `False` | Debug responses when exactly `True`. Must be `False` in production. |
 | `ENVIRONMENT` | `local` | One of `local`, `dare-staging`, `dare-production`, `gt-production` (`config/environment.py`). Any other value logs a warning and falls back to `local`. |
 | `SITE_ID` | `1` | Django sites framework site ID. |
 | `ALLOWED_HOSTS` | `127.0.0.1,localhost` | Comma-separated hostnames Django serves. |
 | `CORS_ALLOWED_ORIGINS` | `https://dare-front.hss.cmu.edu` | Comma-separated origins allowed to make CORS requests. Production settings only; local settings allow all origins. |
 | `CSRF_TRUSTED_ORIGINS` | `https://dare-front.hss.cmu.edu` | Comma-separated origins trusted for CSRF-protected POSTs. Production settings only. |
+
+### GT session transition
+
+Deploy the frontend and backend together and ask users to sign in again.
+Earlier GT tokens lack the required `dare` audience. Run the token blacklist
+migrations before accepting logins. Research Tools exchanges a DARE access
+token at sign-in. Its own tokens cannot open DARE API or socket sessions.
+
+Cookies are shared across ports on the same hostname. The deployment's settings
+and proxy cookie allowlist must agree on each site's names.
+
+| Settings module | Application | Django session and CSRF | Refresh |
+| --- | --- | --- | --- |
+| `config.settings.gt_prod` | HTTPS 8080, restricted administration on 5174 | `sessionid_gt_prod`, `csrftoken_gt_prod` | `dare_refresh_gt_prod` |
+| `config.settings.gt_dev` | HTTPS 5173 | `sessionid_gt_dev`, `csrftoken_gt_dev` | `dare_refresh_gt_dev` |
+
+Forward the site's refresh cookie only under `/users/api/dj-rest-auth/`.
+Preserve `Set-Cookie` on login, refresh, logout, email verification and SSO
+token exchange. Verify that refreshing or signing out in one environment
+leaves the other session intact. Separate names prevent collisions. Both
+applications on a shared hostname must be trusted.
 
 ## Database
 
@@ -164,9 +190,15 @@ server, use a model that can return 512 dimensions.
 
 ### Changing the embedding model
 
-Vectors from different models are not comparable, so a new model means re-embedding every
-document. An admin does this in Django admin, under **Platform settings → Embeddings**,
-without a restart:
+GT-DARE keeps IBM Granite fixed for new documents. The GT deployment and
+its local Granite adapters use the environment model and collection, even
+when an older Platform settings override exists. See [Document and library
+vectors](/docs/reference/non-chat-model-usage#document-and-library-vectors) for existing
+SPIN indexes.
+
+On deployments that allow switching models, changing the embedding space
+requires re-embedding documents. An administrator can do this in Django admin
+under **Platform settings → Embeddings** without a restart.
 
 1. Pick a model. The list shows what the provider in `EMBEDDING_PROVIDER` serves: on
    OpenAI and Vertex AI, their embedding models; on a custom endpoint such as LiteLLM or
@@ -279,7 +311,8 @@ explicitly for authenticated SMTP, because a username and password alone select 
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `EMAIL_PROVIDER` | *(inferred)* | `resend`, `smtp` or `console`. Any other value stops startup. |
+| `EMAIL_BACKEND` | *(unset)* | An explicit Django backend takes precedence. Standard SMTP and console paths use GT's logging wrappers. |
+| `EMAIL_PROVIDER` | *(inferred)* | `resend`, `smtp` or `console`. An unknown provider stops startup when no backend is specified. |
 | `EMAIL_FROM` | *(none)* | `From:` address for every email. |
 | `EMAIL_HOST` | *(none)* | SMTP host. |
 | `EMAIL_PORT` | `587` | SMTP port. |
@@ -341,7 +374,7 @@ both set; the login page then shows a "Sign in with …" button beside the passw
 | `OIDC_PROVIDER_NAME` | `SSO` | Label on the sign-in button. |
 | `OIDC_SCOPES` | `openid,profile,email` | Scopes requested. Okta needs `groups` added to send group membership. |
 | `OIDC_ALLOWED_EMAIL_DOMAINS` | *(any)* | Comma-separated email domains allowed to sign in. |
-| `OIDC_AUTO_CREATE_USERS` | `True` | Create a DARE account on a person's first sign-in. `False` admits only people who already have one. |
+| `OIDC_AUTO_CREATE_USERS` | `False` on GT, otherwise `True` | GT role settings admit existing active accounts by default. Enabling automatic creation allows provider-managed provisioning outside the registration approval workflow. |
 | `OIDC_ACCESS_CODE` | *(none)* | Access code of the group new SSO users join, which sets their wallet credit and any group LiteLLM key. |
 | `OIDC_GROUPS_CLAIM` | `groups` | Claim that lists the user's groups. |
 | `OIDC_ROLE_MAP` | `{}` | JSON object from provider group to DARE role, e.g. `{"dare-admins":"SUPERADMIN","dare-staff":"USER"}`. |
@@ -437,10 +470,17 @@ OIDC_ROLE_MAP={"city-admins":"SUPERADMIN","city-supervisors":"SUPERVISOR"}
 
 [SyftBox](https://syftbox.net) integration for federated data sharing.
 
-SyftBox is optional. It needs the private `syftbox-connect` package, which is not part of
-`requirements/prod.txt` or `local.txt`. With access to it, install it on top:
-`pip install -r requirements/prod.txt -r requirements/syftbox.txt`. Without it, DARE stores files
-locally, the `syftbox/` API is not mounted, and the variables below have no effect.
+SyftBox is optional. Keep `SYFTBOX_ENABLED=False` for a local-storage deployment.
+The standard requirements and Docker image omit the private `syftbox-connect`
+package; without it, the `syftbox/` API is not mounted. Files previously stored
+in SyftBox still need the connector to be opened or purged.
+
+To enable SyftBox, install `requirements/syftbox.txt` alongside the standard
+requirements from an environment with authorized access to the package. For
+example, use `pip install -r requirements/prod.txt -r requirements/syftbox.txt`.
+If the database holds legacy SyftBox credentials, apply the connector's migrations
+before migrating DARE so the credential backfill can run. Reconcile any legacy
+credentials added after a migration with SyftBox disabled before enabling it.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -500,27 +540,24 @@ mandatory email verification. The feature is disabled until configured. See
 |---|---|---|
 | `EMAIL_REPLY_TO` | Empty | Support reply address; explicit per-message Reply-To takes precedence. |
 | `EMAIL_TIMEOUT` | `10` | Mail connection timeout in seconds. |
-| `ACCESS_REQUEST_THROTTLE_RATE` | `300/hour` | Shared per-client request and registration limit while approval is enabled. Defaults support classrooms on a shared network. |
+| `ACCESS_REQUEST_THROTTLE_RATE` | `5/hour` | Registration and invitation requests share a per-client limit even when the policy is disabled. Invalid and duplicate attempts count. |
 | `ACCESS_REQUEST_REVIEW_CC` | Empty | Comma-separated copies for registration reviews, once per request. Invitation-request reviews have no copy from this setting. |
 | `TRUSTED_PROXY_COUNT` | `0` | Number of sanitizing trusted proxies used for per-client throttling. Direct backend access must be blocked when trusting forwarded headers. |
 | `ACCESS_REQUEST_ALLOWED_HTTP_ORIGINS` | Empty | Explicit complete HTTP origins for a deliberately network-restricted deployment; otherwise public signup URLs require HTTPS. This adds no TLS. |
 
-Use the shared `EMAIL_PROVIDER` settings above. `emailDeliveryConfigured` in
-registration/resend responses indicates provider selection, not confirmed SMTP/API
-submission or inbox delivery. Clients must retain `approvalRequired` independently
-and must not treat successful registration as authentication. Verification is
-required even if an administrator approves first.
+For known mail backends, registration and resend responses include
+`emailDeliveryConfigured` to indicate whether the minimum delivery settings
+are present. Confirm inbox receipt separately. A custom backend may omit
+this flag. Clients must retain `approvalRequired` independently.
+Registration never signs the applicant in.
 
-Configure Site domain and Site name for
-public URLs and email branding; retain backend routes while the frontend proxy
-serves verification and password-reset SPA pages.
+Configure Site domain and Site name for public URLs and email branding.
+Keep API routes proxied while the frontend serves verification and password-reset
+pages. Review and decision notifications require a default RQ worker.
 
-The new code-free approval gate applies to DARE registration. Socratic Bots retains
-its existing registration and response behavior; it is not enrolled into the DARE
-approval policy. Supplied invitation codes still receive validation and atomic
-consumption on either platform.
-
-Approval is opt-in. With the policy absent or disabled, DARE retains normal
-code-free registration. `GET /users/api/signup-options/` advertises
-`approvalSignupEnabled` only when the configured approval workflow is ready.
-The frontend uses this flag for approval text and invitation-request links.
+GT applies the same registration requirements to every client origin.
+With the policy absent or disabled, signup requires a valid code.
+`GET /users/api/signup-options/` advertises `approvalSignupEnabled` only when
+the configured approval workflow is ready. A supplied code is validated and
+consumed atomically. Without a code, a new account stays inactive until
+the email address is verified and an authorized reviewer approves it.

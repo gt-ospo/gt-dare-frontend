@@ -8,7 +8,7 @@ const request = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/requests', () => ({ baseRequest: request }))
 
 import reducer, { setSelectedItems } from '@/redux/fileSlice'
-import { getFiles, getFolders } from './file'
+import { checkJobStatuses, getFiles, getFolders } from './file'
 import { attachChatFiles } from './conversation'
 
 type Response = { results: MyFile[]; next?: string | null }
@@ -180,4 +180,27 @@ describe('overlapping source list reads', () => {
     await first
     expect(store.getState().files.files.map((file) => file.id)).toEqual([2])
   })
+})
+
+it('keeps a processing file available for a retry after a failed status request', async () => {
+  const store = makeStore()
+  store.dispatch(getFiles.pending('upload'))
+  store.dispatch(
+    getFiles.fulfilled(
+      {
+        results: [{ ...makeFile(1), status: FileStatus.PROCESSING }],
+      },
+      'upload'
+    )
+  )
+  request
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce([
+      { fileId: 1, statusCode: FileStatus.PROCESSED, jobStatus: 'finished' },
+    ])
+  await store.dispatch(checkJobStatuses([1]))
+  expect(store.getState().files.files[0].status).toBe(FileStatus.PROCESSING)
+  expect(store.getState().files.pollingLoading).toBe(false)
+  await store.dispatch(checkJobStatuses([1]))
+  expect(store.getState().files.files[0].status).toBe(FileStatus.PROCESSED)
 })

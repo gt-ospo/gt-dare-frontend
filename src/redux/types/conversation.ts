@@ -746,6 +746,9 @@ export interface ConversationState {
   // Full catalog of DB-backed LLMs, used by configurator surfaces (Agents,
   // ModelCards). Populated from `/api/llms/all_models/`.
   allModels: LLMModel[]
+  allModelsRequest:
+    | { status: 'idle' | 'succeeded' | 'failed' }
+    | { status: 'pending'; requestId: string }
   // Active DB-backed LLMs only. Populated from `/api/llms/`, which applies
   // server-side active/model-group filtering for new selections.
   activeModels: LLMModel[]
