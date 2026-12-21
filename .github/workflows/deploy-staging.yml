@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   deploy-staging:
+    if: github.repository == 'cmudco/dare-frontend'
     runs-on: ubuntu-latest
 
     steps:

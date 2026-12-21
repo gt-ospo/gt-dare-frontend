@@ -15,12 +15,12 @@ backend. To deploy to a server, see [docs/how-to/deploy.md](/docs/how-to/deploy-
 ## 1. Clone the repo
 
 For GT-DARE, use the [GT frontend fork](https://github.com/gt-ospo/gt-dare-frontend).
-The documented frontend release branch is `deploy`; select a matching revision of the
-[GT backend fork](https://github.com/gt-ospo/gt-dare-backend) before testing. The `main` branch
-or a reconciliation branch may differ from the release branch.
+Pair the frontend with the [GT backend fork](https://github.com/gt-ospo/gt-dare-backend).
+Use `main` for a production candidate or `dev` in both forks for development once available.
+Check the deployed revisions in the release report when reproducing an issue on the live site.
 
 ```bash
-git clone --branch deploy https://github.com/gt-ospo/gt-dare-frontend.git
+git clone --branch main https://github.com/gt-ospo/gt-dare-frontend.git
 cd gt-dare-frontend
 ```
 

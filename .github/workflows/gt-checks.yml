@@ -1,0 +1,59 @@
+name: GT frontend checks
+
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gt-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend
+    if: >-
+      github.repository == 'gt-ospo/gt-dare-frontend' &&
+      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HUSKY: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
+      VITE_APP_ENVIRONMENT: gt-production
+      VITE_DJANGO_BACKEND_URL: ''
+      VITE_WEBSOCKET_URL: ''
+      # A pull request tests the destination branch even when its source is a fork.
+      VITE_GT_PORT_ROLE: ${{ (github.base_ref || github.ref_name) == 'main' && 'production' || 'development' }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Confirm the SSH jobs only run at CMU
+        run: ruby scripts/check-deploy-guards.rb
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: node --test scripts/*.mjs
+      - run: node_modules/.bin/vitest run --maxWorkers=3 --minWorkers=1
+      - name: Type-check and build the app and documentation
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: npm run build
+      - name: Check GT branding, port role and help assets
+        run: |
+          test -s dist/index.html
+          test -s dist/docs/index.html
+          test -s dist/manual-assets/spin-home.jpg
+          test -s dist/brand/gt-ospo-navy-bold.png
+          test -s dist/icons/Logo.png
+          test -s dist/training-assets/workshop-note.txt
+          grep -Fq 'gt-dare:port-role:v1' dist/assets/*.js

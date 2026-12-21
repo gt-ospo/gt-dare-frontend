@@ -4,11 +4,11 @@ The public pages cover account access. The protected manual covers using the
 workspace. Keep those purposes separate so signed-in users do not have to read
 signup instructions before finding a task.
 
-| Page | Content source | Application entry |
-|---|---|---|
-| Access and account help | `docs/gt-access-help.md` | `/access-help`; `/user-guide` is its retained alias |
-| User Manual | `docs/gt-user-guide.md` | `/help/user-guide` and `/help/user-guide/:topicId` |
-| Start here | `src/pages/Training/lessons.ts` | `/training` publicly; `/help/training` inside the workspace |
+| Page                    | Content source                  | Application entry                                           |
+| ----------------------- | ------------------------------- | ----------------------------------------------------------- |
+| Access and account help | `docs/gt-access-help.md`        | `/access-help`; `/user-guide` is its retained alias         |
+| User Manual             | `docs/gt-user-guide.md`         | `/help/user-guide` and `/help/user-guide/:topicId`          |
+| Start here              | `src/pages/Training/lessons.ts` | `/training` publicly; `/help/training` inside the workspace |
 
 The manual Markdown is split into topics by `src/pages/UserGuide/topics.ts`.
 Keep each `##` title aligned with its metadata and links when renaming a topic.
@@ -43,26 +43,16 @@ deployment. They are separate from the generated `docs-site/` site.
 
 ## Release boundaries
 
-Use the GT frontend `deploy` branch as the release target. Upstream contributions
-currently target `dev`; keep PACE mail, VPN and host configuration in the GT fork.
-Before merging upstream, compare the whole diff and retest GT navigation, signup
-gates and documentation routes.
-
-The current local reconciliation is incomplete and must not be treated as a
-release. In particular, resolve and test file cleanup, usage accounting and
-account approval before preparing a deployment. Shared SSO and NRP integration
-remain unverified. The generic backend deployment guide mentions `SSO_JWT_KEY`;
-do not interpret that as approval to enable shared SSO or change GT token
-signing. Review the paired authentication behavior before changing it.
+Use the paired GT `dev` branches for development and `main` for release candidates.
+Keep `dev-upstream` for CMU contributions and PACE configuration in the GT fork.
+Follow the [GT release process](how-to/deploy.md#gt-dare). Check the exact revisions
+before documenting a feature as available. Retest GT navigation, signup, account
+approval and documentation routes with the matching backend before release.
+Review changes to SSO, NRP integration and token signing separately.
 
 The current docs-site sync and pre-commit hook can delete or stage generated
 pages, including GT-specific content. Follow the warning in
 [the docs-site README](../docs-site/README.md) before running either.
-
-The November 14 local checkout also contains an unreleased initial-decline
-reapplication feature. Its `/request-review` instructions belong with that backend
-and frontend release. A documentation-only release based on the current deployed
-image must continue directing declined applicants to GT-OSPO.
 
 Operator instructions, HTTPS certificate paths and runtime proxy configuration
 belong in the `gt-ospo/gt-dare-deploy` repository. They do not belong in the public

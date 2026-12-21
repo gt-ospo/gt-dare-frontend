@@ -62,9 +62,10 @@ Screenshots are required for any visible change.
 ### Review and merge
 
 - You need at least one approving review from a maintainer.
-- CI only deploys; it does not lint, type-check or test. Reviewers rely on your checks above.
-- We squash-merge by default, and the squashed message feeds the release notes, so make it
-  descriptive.
+- The GT fork checks lint, tests and both the app and docs builds on PRs to `dev` or `main`.
+  Keep the matching GT backend revision in the PR. Release the pair through `gt-dare-deploy`.
+- Preserve both histories with a merge commit for GT reconciliations and release promotions.
+  CMU squash-merges by default and uses the commit message for the release notes.
 - Reviewers look at correctness, then design, then style, and prefix comments with `nit:`,
   `consider:` or `blocking:`.
 - For UI changes, reviewers pull the branch and try it before approving.

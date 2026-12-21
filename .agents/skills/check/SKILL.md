@@ -8,6 +8,9 @@ description: Verify a DARE frontend change before opening a pull request — run
 ```bash
 npm run app:build
 npm run lint
+ruby scripts/check-deploy-guards.rb
+node --test scripts/*.mjs
+node_modules/.bin/vitest run --maxWorkers=3 --minWorkers=1
 git diff --name-only --diff-filter=d dev -- '*.ts' '*.tsx' '*.js' '*.jsx' | xargs npx prettier --check
 ```
 

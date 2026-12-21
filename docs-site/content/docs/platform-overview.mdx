@@ -88,12 +88,12 @@ events. [docs/explanation/architecture.md](/docs/explanation/frontend-architectu
 You need Node.js 22+ and a matching DARE backend running on `http://localhost:8000`.
 
 GT-DARE uses the [GT frontend fork](https://github.com/gt-ospo/gt-dare-frontend) and the
-[GT backend fork](https://github.com/gt-ospo/gt-dare-backend). To inspect the documented frontend
-release branch, clone `deploy` as shown below. For development, check out the intended work branch
-and a matching backend revision; a branch under reconciliation may differ from the running pilot.
+[GT backend fork](https://github.com/gt-ospo/gt-dare-backend). Use a matching pair from `main`
+for a production candidate. For development, use `dev` in both forks once the branches exist.
+The [GT deployment repository](https://github.com/gt-ospo/gt-dare-deploy) manages releases.
 
 ```bash
-git clone --branch deploy https://github.com/gt-ospo/gt-dare-frontend.git
+git clone --branch main https://github.com/gt-ospo/gt-dare-frontend.git
 cd gt-dare-frontend
 ```
 
@@ -124,6 +124,7 @@ production.
 | Project     | [.github/SECURITY.md](/docs/reference/security)                                         | How to report a vulnerability                                   |
 | Project     | `AGENTS.md`                                                             | Commands and traps for AI coding agents                         |
 | Project     | [BRAND.md](/docs/reference/brand)                                                               | Rules for using the DARE name and marks                         |
+| GT          | `docs/gt-documentation.md`                               | Maintain GT account help, the user manual and training          |
 
 `docs-site/` renders these pages, together with the backend's, as the app's `/docs` site.
 

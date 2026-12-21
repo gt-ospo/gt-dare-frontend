@@ -248,7 +248,7 @@ Leave touched code cleaner than you found it, but keep cleanup evidence-driven a
 
 **Tests**
 
-- No test runner is installed. `scripts/test-ensemble-state.mjs` and `scripts/test-auth-session.mjs`
-  run the ensemble reducer and the session module under `node:test` with esbuild.
+- Run `node --test scripts/*.mjs` for the ensemble, session and workflow download tests.
+  Use `node_modules/.bin/vitest run` for the tests under `src/`.
 - When you add tests, unit-test pure utilities and reducers, test components with React Testing
   Library, and mock API calls and Socket.IO at the module boundary.
