@@ -48,6 +48,7 @@ export const initialState: ConversationState = {
   hoveredModel: null,
   conversationInput: '',
   allModels: [],
+  allModelsRequest: { status: 'idle' },
   activeModels: [],
   conversationDrafts: loadDraftsFromLocalStorage(),
   autoSaveEnabled: true,

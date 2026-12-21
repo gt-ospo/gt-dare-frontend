@@ -7,6 +7,7 @@ import {
   socketConnect,
   socketRegenerate,
   socketSendMessage,
+  socketStopGeneration,
   socketUnsubscribe,
   type SocketMessage,
 } from '@/redux/middleware/socketMiddleware'
@@ -34,7 +35,10 @@ function setup() {
     return next(action)
   }
   let receive!: (event: SocketMessage) => void
+  const stopAck = vi.fn()
+  const timeout = vi.fn(() => ({ emit: stopAck }))
   io.mockReturnValueOnce({
+    timeout,
     connected: true,
     io: { on: vi.fn() },
     on: (name: string, callback: (event: SocketMessage) => void) => {
@@ -69,7 +73,7 @@ function setup() {
         <ChatSendWarning conversationId={conversationId} />
       </Provider>
     )
-  return { store, receive, send, reject, render, events }
+  return { store, receive, send, reject, render, events, timeout, stopAck }
 }
 
 describe('chat validation feedback', () => {
@@ -170,4 +174,34 @@ describe('chat validation feedback', () => {
     )
     expect(render()).toBe('')
   })
+})
+
+describe('stopping a running reply', () => {
+  it.each([
+    [null, { success: true }, null],
+    [new Error('timeout'), undefined, /did not confirm/],
+    [null, undefined, /did not confirm/],
+    [null, { success: false }, /could not find a running reply/],
+    [null, { success: true, error: 'internal diagnostic' }, /could not stop/],
+  ] as const)(
+    'targets the active message and reports the acknowledgement %#',
+    async (error, response, expected) => {
+      const { store, timeout, stopAck } = setup()
+      const result = store.dispatch(socketStopGeneration('one', '17'))
+      expect(timeout).toHaveBeenCalledWith(5000)
+      expect(stopAck).toHaveBeenCalledWith(
+        'stop_generation',
+        { conversationId: 'one', messageId: '17' },
+        expect.any(Function)
+      )
+      const acknowledge = stopAck.mock.calls[0][2]
+      acknowledge(error, response)
+      if (expected === null) {
+        expect(await result).toBeNull()
+      } else {
+        expect(await result).toMatch(expected)
+        expect(await result).not.toContain('internal diagnostic')
+      }
+    }
+  )
 })

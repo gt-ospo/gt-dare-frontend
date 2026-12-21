@@ -10,6 +10,7 @@ order: 10
 
 | What happened | What to check first |
 | --- | --- |
+| Model information in Help does not load | Choose **Retry loading models**. You can still open the User Manual, training and account help on the same page. |
 | No model is available | Check the selected wallet and model list. Ask your deployment administrator to confirm model access. |
 | The selected model does not reply | Keep the error, model name and time. Your deployment administrator can check the model connection. |
 | Insufficient credit | Review the wallet and [Cost Tracking](/billing/), then request help from your deployment administrator. |

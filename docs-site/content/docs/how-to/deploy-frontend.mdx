@@ -147,6 +147,24 @@ If a step fails, check the browser console for CORS or auth errors and confirm t
 
 ## Upgrade
 
+### GT-DARE
+
+The **GT frontend checks** workflow runs on pushes and pull requests to `main` and `dev`.
+You can also run it manually on either branch. It installs locked dependencies, lints the
+code, runs Node and Vitest tests, builds the app and docs, and checks the GT assets.
+Pull requests use the target branch's port role.
+
+- Use the paired GT `dev` revisions for development on 5173.
+- Use reviewed GT `main` revisions for production on 8080. Restricted Django admin stays on 5174.
+- Keep `dev-upstream` for contributions to CMU.
+
+These checks have read access only. To release a tested pair, follow the
+[GT deployment repository](https://github.com/gt-ospo/gt-dare-deploy). The SSH jobs below
+are restricted to `cmudco/dare-frontend`. After reconciling with CMU, run
+`ruby scripts/check-deploy-guards.rb` to verify that all SSH jobs still have this restriction.
+
+### Other installations
+
 ```bash
 git pull
 npm ci
@@ -154,7 +172,7 @@ npm run build
 # redeploy dist/ the usual way
 ```
 
-DARE's own servers deploy over SSH from GitHub Actions. Staging deploys on every push to `dev`
+CMU deploys over SSH from GitHub Actions. Staging deploys on every push to `dev`
 (`.github/workflows/deploy-staging.yml`, which runs the server's `deploy_fe.sh`, a copy of
 `devops/deploy.sh`). Production is a manual run of `.github/workflows/deploy.yml`: it pulls `main`
 on the server, runs `npm run build` with Node 22, copies `dist/` into `/var/www/dare-frontend`
